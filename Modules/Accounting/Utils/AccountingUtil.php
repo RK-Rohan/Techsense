@@ -20,24 +20,39 @@ class AccountingUtil extends Util
 
         $start = (int) $ledger->gl_code + 1;
         $seededCodes = [];
+        $postingEnd = null;
         foreach (config('accounting.accrual_chart')[$ledger->account_primary_type][2] ?? [] as [, , $ledgers]) {
-            foreach ($ledgers as [$code, , $children]) {
-                if ((string) $code === $ledger->gl_code && $children) {
-                    $seededCodes = array_keys($children);
-                    $start = min($seededCodes);
+            foreach ($ledgers as $definition) {
+                [$code, , $children] = $definition;
+                if ((string) $code === $ledger->gl_code) {
+                    $postingEnd = $definition['posting_end'] ?? null;
+                    if ($children) {
+                        $seededCodes = array_keys($children);
+                        $start = min($seededCodes);
+                    }
                 }
             }
         }
 
-        // Keep each posting series in its own ten-code block.
-        $end = intdiv($start, 10) * 10 + 9;
+        $defaultEnd = intdiv($start, 10) * 10 + 9;
+        $end = $postingEnd ?? $defaultEnd;
         if ($end > 8999) {
             return null;
         }
 
         $accounts = AccountingAccount::where('business_id', $ledger->business_id)
             ->whereIn('gl_code', array_map('strval', range($start, $end)))
-            ->get(['gl_code', 'parent_account_id']);
+            ->get(['gl_code', 'parent_account_id', 'is_control_ledger']);
+
+        if ($end > $defaultEnd) {
+            foreach ($accounts->where('is_control_ledger', true) as $otherLedger) {
+                $otherCode = (int) $otherLedger->gl_code;
+                if ($otherCode > $defaultEnd) {
+                    $end = min($end, intdiv($otherCode, 10) * 10 - 1);
+                }
+            }
+        }
+
         $last = max(array_merge([$start - 1], $seededCodes, $accounts
             ->where('parent_account_id', $ledger->id)->pluck('gl_code')->map(fn ($code) => (int) $code)->all()));
         $usedCodes = $accounts->pluck('gl_code')->all();

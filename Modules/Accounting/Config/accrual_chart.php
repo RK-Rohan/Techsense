@@ -50,7 +50,7 @@ return [
             [6110, 'Selling & Marketing Expenses', [6111 => 'Advertising & Digital Marketing', 6112 => 'Sales Commissions & Outward Freight']],
         ]],
         ['Indirect Expenses', '6200', [
-            [6210, 'General & Administrative (G&A)', [6211 => 'Administrative Salaries & Benefits', 6212 => 'Office Rent, Utilities & Software', 6213 => 'Depreciation & Amortization Expense', 6214 => 'Bad Debt / Credit Loss Expense']],
+            [6210, 'General & Administrative (G&A)', [6211 => 'Administrative Salaries & Benefits', 6212 => 'Office Rent, Utilities & Software', 6213 => 'Depreciation & Amortization Expense', 6214 => 'Bad Debt / Credit Loss Expense'], 'posting_end' => 6299],
         ]],
     ]],
     'non_operating_income' => ['Non-Operating Income', '7000–7999', [
