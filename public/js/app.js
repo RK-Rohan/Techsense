@@ -82,7 +82,21 @@ function __selected_customer_id() {
 }
 
 $(document).on('change', '#customer_id, #contact_id', function () {
-    __load_contact_persons($(this).val(), '');
+    var select = $('.contact-person-select');
+    var customerId = String($(this).val() || '');
+    var initialCustomerId = String($(this).data('contact-person-customer') || '');
+    var selectedValue = '';
+
+    // The edit form initializes the customer asynchronously. Keep its saved
+    // contact person when that initialization change fires, but clear it when
+    // the user switches to another customer.
+    if (select.length && initialCustomerId && customerId === initialCustomerId) {
+        selectedValue = select.data('current') || select.val() || '';
+    } else if (initialCustomerId && customerId !== initialCustomerId) {
+        $(this).data('contact-person-customer', customerId);
+    }
+
+    __load_contact_persons(customerId, selectedValue);
 });
 
 $(document).on('shown.bs.modal', function () {

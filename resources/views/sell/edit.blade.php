@@ -99,7 +99,7 @@ $title = $transaction->type == 'sales_order' ? __('lang_v1.edit_sales_order') : 
 						<input type="hidden" id="default_customer_id" value="{{ $transaction->contact->id }}">
 						<input type="hidden" id="default_customer_name" value="{{ $transaction->contact->name }}">
 						{!! Form::select('contact_id',
-						[], null, ['class' => 'form-control mousetrap', 'id' => 'customer_id', 'placeholder' => 'Enter Customer name / phone', 'required']); !!}
+						[], null, ['class' => 'form-control mousetrap', 'id' => 'customer_id', 'data-contact-person-customer' => $transaction->contact_id, 'placeholder' => 'Enter Customer name / phone', 'required']); !!}
 						<span class="input-group-btn">
 							<button type="button" class="btn btn-default bg-white btn-flat add_new_customer" data-name=""><i class="fa fa-plus-circle text-primary fa-lg"></i></button>
 						</span>
