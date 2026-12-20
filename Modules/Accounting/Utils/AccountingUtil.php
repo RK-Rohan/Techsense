@@ -34,7 +34,10 @@ class AccountingUtil extends Util
             }
         }
 
-        $defaultEnd = intdiv($start, 10) * 10 + 9;
+        // Each control ledger needs room for at least 100 posting accounts.
+        // Keep the series tied to the next GL block so it cannot spill into
+        // another control ledger (or the next account class).
+        $defaultEnd = intdiv($start, 100) * 100 + 99;
         $end = $postingEnd ?? $defaultEnd;
         if ($end > 8999) {
             return null;
