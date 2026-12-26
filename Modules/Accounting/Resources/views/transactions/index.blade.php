@@ -62,7 +62,77 @@
 @section('javascript')
     @include('accounting::accounting.common_js')
     <script type="text/javascript">
+        // Keep the purchases filters across reloads (including post-update
+        // DataTable refreshes) and restore the selected range on page visits.
+        var purchaseFilterStorageKey = 'accounting_transactions_purchase_filters';
+        var purchaseFilterStorage = {
+            get: function() {
+                try {
+                    return JSON.parse(sessionStorage.getItem(purchaseFilterStorageKey) || '{}');
+                } catch (error) {
+                    return {};
+                }
+            },
+            save: function() {
+                var filters = {};
+                $.each([
+                    'purchase_list_filter_location_id',
+                    'purchase_list_filter_supplier_id',
+                    'purchase_list_filter_status',
+                    'purchase_list_filter_payment_status',
+                    'purchase_list_filter_date_range'
+                ], function(index, id) {
+                    filters[id] = $('#' + id).val() || '';
+                });
+                sessionStorage.setItem(purchaseFilterStorageKey, JSON.stringify(filters));
+            }
+        };
+
         $(document).ready(function() {
+            var savedPurchaseFilters = purchaseFilterStorage.get();
+            $.each(savedPurchaseFilters, function(id, value) {
+                var $filter = $('#' + id);
+                if ($filter.length && id !== 'purchase_list_filter_date_range') {
+                    $filter.val(value).trigger('change');
+                }
+            });
+
+            var $purchaseDateRange = $('#purchase_list_filter_date_range');
+            var savedDateRange = savedPurchaseFilters.purchase_list_filter_date_range;
+            if (savedDateRange) {
+                var savedDates = savedDateRange.split(' ~ ');
+                var savedStart = moment(savedDates[0], moment_date_format, true);
+                var savedEnd = moment(savedDates[1], moment_date_format, true);
+                if (savedStart.isValid() && savedEnd.isValid()) {
+                    dateRangeSettings.startDate = savedStart;
+                    dateRangeSettings.endDate = savedEnd;
+                    $purchaseDateRange.val(savedDateRange);
+                }
+            }
+            $purchaseDateRange.daterangepicker(dateRangeSettings, function(start, end) {
+                $purchaseDateRange.val(start.format(moment_date_format) + ' ~ ' + end.format(moment_date_format));
+                purchaseFilterStorage.save();
+                if (purchase_table) {
+                    purchase_table.ajax.reload();
+                }
+            });
+            $purchaseDateRange.on('cancel.daterangepicker', function() {
+                $purchaseDateRange.val('');
+                purchaseFilterStorage.save();
+                if (purchase_table) {
+                    purchase_table.ajax.reload();
+                }
+            });
+
+            $(document).on('change', [
+                '#purchase_list_filter_location_id',
+                '#purchase_list_filter_supplier_id',
+                '#purchase_list_filter_status',
+                '#purchase_list_filter_payment_status'
+            ].join(', '), function() {
+                purchaseFilterStorage.save();
+            });
+
             sell_table = $('#sell_table').DataTable({
                 processing: true,
                 serverSide: true,
@@ -392,6 +462,7 @@
                             } else if (transaction_type == 'sell_payment') {
                                 sell_payment_table.ajax.reload();
                             } else if (transaction_type == 'purchase') {
+                                purchaseFilterStorage.save();
                                 purchase_table.ajax.reload();
                             } else if (transaction_type == 'purchase_payment') {
                                 purchase_payment_table.ajax.reload();
