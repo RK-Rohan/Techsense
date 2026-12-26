@@ -90,6 +90,8 @@
 
         $(document).ready(function() {
             var savedPurchaseFilters = purchaseFilterStorage.get();
+            var savedPurchaseStart = null;
+            var savedPurchaseEnd = null;
             $.each(savedPurchaseFilters, function(id, value) {
                 var $filter = $('#' + id);
                 if ($filter.length && id !== 'purchase_list_filter_date_range') {
@@ -101,11 +103,11 @@
             var savedDateRange = savedPurchaseFilters.purchase_list_filter_date_range;
             if (savedDateRange) {
                 var savedDates = savedDateRange.split(' ~ ');
-                var savedStart = moment(savedDates[0], moment_date_format, true);
-                var savedEnd = moment(savedDates[1], moment_date_format, true);
-                if (savedStart.isValid() && savedEnd.isValid()) {
-                    dateRangeSettings.startDate = savedStart;
-                    dateRangeSettings.endDate = savedEnd;
+                savedPurchaseStart = moment(savedDates[0], moment_date_format, true);
+                savedPurchaseEnd = moment(savedDates[1], moment_date_format, true);
+                if (savedPurchaseStart.isValid() && savedPurchaseEnd.isValid()) {
+                    dateRangeSettings.startDate = savedPurchaseStart;
+                    dateRangeSettings.endDate = savedPurchaseEnd;
                     $purchaseDateRange.val(savedDateRange);
                 }
             }
@@ -116,6 +118,11 @@
                     purchase_table.ajax.reload();
                 }
             });
+            if (savedPurchaseStart && savedPurchaseEnd && savedPurchaseStart.isValid() && savedPurchaseEnd.isValid()) {
+                $purchaseDateRange.val(savedDateRange);
+                $purchaseDateRange.data('daterangepicker')
+                    .setStartDate(savedPurchaseStart).setEndDate(savedPurchaseEnd);
+            }
             $purchaseDateRange.on('cancel.daterangepicker', function() {
                 $purchaseDateRange.val('');
                 purchaseFilterStorage.save();

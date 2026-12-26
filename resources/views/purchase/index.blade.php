@@ -85,14 +85,38 @@
 <script src="{{ asset('js/purchase.js?v=' . $asset_v . '-list-filters-1') }}"></script>
 <script src="{{ asset('js/payment.js?v=' . $asset_v) }}"></script>
 <script>
+    var savedPurchaseFilters = {};
+    try {
+        savedPurchaseFilters = JSON.parse(localStorage.getItem('purchase_list_filters') || '{}');
+    } catch (e) {
+        savedPurchaseFilters = {};
+    }
+
+    var savedPurchaseDateRange = savedPurchaseFilters['#purchase_list_filter_date_range'];
+    var purchaseDateRangeSettings = $.extend({}, dateRangeSettings);
+    if (savedPurchaseDateRange) {
+        var savedPurchaseDates = savedPurchaseDateRange.split(' ~ ');
+        var savedPurchaseStart = moment(savedPurchaseDates[0], moment_date_format, true);
+        var savedPurchaseEnd = moment(savedPurchaseDates[1], moment_date_format, true);
+        if (savedPurchaseStart.isValid() && savedPurchaseEnd.isValid()) {
+            purchaseDateRangeSettings.startDate = savedPurchaseStart;
+            purchaseDateRangeSettings.endDate = savedPurchaseEnd;
+        }
+    }
+
     //Date range as a button
     $('#purchase_list_filter_date_range').daterangepicker(
-        dateRangeSettings,
+        purchaseDateRangeSettings,
         function (start, end) {
             $('#purchase_list_filter_date_range').val(start.format(moment_date_format) + ' ~ ' + end.format(moment_date_format));
            purchase_table.ajax.reload();
         }
     );
+    if (savedPurchaseDateRange && savedPurchaseStart.isValid() && savedPurchaseEnd.isValid()) {
+        $('#purchase_list_filter_date_range').val(savedPurchaseDateRange);
+        $('#purchase_list_filter_date_range').data('daterangepicker')
+            .setStartDate(savedPurchaseStart).setEndDate(savedPurchaseEnd);
+    }
     $('#purchase_list_filter_date_range').on('cancel.daterangepicker', function(ev, picker) {
         $('#purchase_list_filter_date_range').val('');
         purchase_table.ajax.reload();
