@@ -92,12 +92,14 @@
         savedPurchaseFilters = {};
     }
 
-    var savedPurchaseDateRange = savedPurchaseFilters['#purchase_list_filter_date_range'];
+    var savedPurchaseDateRange = savedPurchaseFilters['#purchase_list_filter_date_range'] || '';
     var purchaseDateRangeSettings = $.extend({}, dateRangeSettings);
+    var savedPurchaseStart = null;
+    var savedPurchaseEnd = null;
     if (savedPurchaseDateRange) {
         var savedPurchaseDates = savedPurchaseDateRange.split(' ~ ');
-        var savedPurchaseStart = moment(savedPurchaseDates[0], moment_date_format, true);
-        var savedPurchaseEnd = moment(savedPurchaseDates[1], moment_date_format, true);
+        savedPurchaseStart = moment(savedPurchaseDates[0], moment_date_format, true);
+        savedPurchaseEnd = moment(savedPurchaseDates[1], moment_date_format, true);
         if (savedPurchaseStart.isValid() && savedPurchaseEnd.isValid()) {
             purchaseDateRangeSettings.startDate = savedPurchaseStart;
             purchaseDateRangeSettings.endDate = savedPurchaseEnd;
@@ -117,8 +119,17 @@
         $('#purchase_list_filter_date_range').data('daterangepicker')
             .setStartDate(savedPurchaseStart).setEndDate(savedPurchaseEnd);
     }
+    var savePurchaseDateRange = function(value) {
+        savedPurchaseFilters['#purchase_list_filter_date_range'] = value;
+        localStorage.setItem('purchase_list_filters', JSON.stringify(savedPurchaseFilters));
+    };
+    $('#purchase_list_filter_date_range').on('apply.daterangepicker', function(ev, picker) {
+        $(this).val(picker.startDate.format(moment_date_format) + ' ~ ' + picker.endDate.format(moment_date_format));
+        savePurchaseDateRange($(this).val());
+    });
     $('#purchase_list_filter_date_range').on('cancel.daterangepicker', function(ev, picker) {
         $('#purchase_list_filter_date_range').val('');
+        savePurchaseDateRange('');
         purchase_table.ajax.reload();
     });
 

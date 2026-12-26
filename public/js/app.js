@@ -10,10 +10,10 @@ function __restore_list_filters(storageKey, selectors, filterContainer) {
     }
 
     selectors.forEach(function (selector) {
-        if (!Object.prototype.hasOwnProperty.call(saved, selector) || !filters.find(selector).length) {
+        var element = filters.is(selector) ? filters : filters.find(selector);
+        if (!Object.prototype.hasOwnProperty.call(saved, selector) || !element.length) {
             return;
         }
-        var element = filters.find(selector);
         element.val(saved[selector]).trigger('change.select2');
 
         if (element.data('daterangepicker') && saved[selector]) {
@@ -32,8 +32,9 @@ function __remember_list_filters(storageKey, selectors, filterContainer) {
     var save = function () {
         var values = {};
         selectors.forEach(function (selector) {
-            if (filters.find(selector).length) {
-                values[selector] = filters.find(selector).val();
+            var element = filters.is(selector) ? filters : filters.find(selector);
+            if (element.length) {
+                values[selector] = element.val();
             }
         });
         localStorage.setItem(storageKey, JSON.stringify(values));
