@@ -158,9 +158,19 @@ class SalesOrderController extends Controller
                 $line->fulfillment = $fulfillment;
                 return $fulfillment['available'] > 0;
             });
-            abort_if($lines->isEmpty(), 404, 'No eligible quantity remains on this receipt.');
+            if ($lines->isEmpty()) {
+                return redirect()->route('sales-order.show', [$order->id])->with('status', [
+                    'success' => 0,
+                    'msg' => 'No eligible quantity remains on this receipt. It may already be invoiced.',
+                ]);
+            }
         }
-        abort_if($lines->isEmpty(), 404, 'No received and allocated quantity is available to invoice.');
+        if ($lines->isEmpty()) {
+            return redirect()->route('sales-order.show', [$order->id])->with('status', [
+                'success' => 0,
+                'msg' => 'No received and allocated quantity is available to invoice.',
+            ]);
+        }
         $idempotencyKey = bin2hex(random_bytes(16));
         return view('sales_order.partial_invoice', compact('order', 'lines', 'receiptId', 'idempotencyKey'));
     }
