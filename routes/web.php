@@ -566,6 +566,8 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
     Route::get('sales-order/{id}/convert-quotation', [SalesOrderController::class, 'convertQuotation'])->name('sales-order.convert-quotation');
     Route::get('sales-order/{id}', [SalesOrderController::class, 'show'])->name('sales-order.show');
     Route::get('sales-order/{id}/partial-invoice', [SalesOrderController::class, 'partialInvoice'])->name('sales-order.partial-invoice');
+    Route::post('sales-order/{id}/partial-invoice/review', [SalesOrderController::class, 'preparePartialInvoice'])->name('sales-order.partial-invoice.review');
+    Route::get('sales-order/{id}/partial-invoice/review/{token}', [SalesOrderController::class, 'reviewPartialInvoice'])->name('sales-order.partial-invoice.review.show');
     Route::post('sales-order/{id}/partial-invoice', [SalesOrderController::class, 'storePartialInvoice'])->name('sales-order.partial-invoice.store');
     Route::get('sales-order/{id}/invoices/{invoiceId}/delivery', [SalesOrderController::class, 'deliveryForm'])->name('sales-order.delivery.create');
     Route::post('sales-order/{id}/invoices/{invoiceId}/delivery', [SalesOrderController::class, 'storeDelivery'])->name('sales-order.delivery.store');

@@ -175,10 +175,91 @@ class SalesOrderController extends Controller
         return view('sales_order.partial_invoice', compact('order', 'lines', 'receiptId', 'idempotencyKey'));
     }
 
+    public function preparePartialInvoice(Request $request, $id)
+    {
+        abort_unless(auth()->user()->can('sell.create') || auth()->user()->can('direct_sell.access'), 403);
+        $request->validate([
+            'quantities' => 'required|array',
+            'quantities.*' => 'nullable|numeric|min:0',
+            'purchase_receipt_id' => 'nullable|integer',
+            'idempotency_key' => 'required|string|max:64',
+        ]);
+        $businessId = $request->session()->get('user.business_id');
+        $order = Transaction::where('business_id', $businessId)->where('type', 'sales_order')
+            ->where('receipt_fulfillment_enabled', 1)->findOrFail($id);
+        $quantities = collect($request->input('quantities'))->map(function ($quantity) {
+            return (float) ($quantity ?? 0);
+        })->filter(function ($quantity) {
+            return $quantity > 0;
+        });
+        if ($quantities->isEmpty()) {
+            throw ValidationException::withMessages(['quantities' => 'Enter a quantity for at least one product.']);
+        }
+        $validLineIds = $order->sell_lines()->whereNull('parent_sell_line_id')
+            ->whereIn('id', $quantities->keys())->pluck('id')->map(function ($lineId) {
+                return (int) $lineId;
+            })->all();
+        if (count($validLineIds) !== $quantities->count()) {
+            throw ValidationException::withMessages(['quantities' => 'One or more selected products do not belong to this Sales Order.']);
+        }
+
+        $token = bin2hex(random_bytes(16));
+        $request->session()->put('sales_order_partial_invoice_review.'.$token, [
+            'sales_order_id' => (int) $order->id,
+            'quantities' => $quantities->all(),
+            'purchase_receipt_id' => $request->input('purchase_receipt_id'),
+            'idempotency_key' => $request->input('idempotency_key'),
+        ]);
+
+        return redirect()->route('sales-order.partial-invoice.review.show', [$order->id, $token]);
+    }
+
+    public function reviewPartialInvoice($id, $token)
+    {
+        abort_unless(auth()->user()->can('sell.create') || auth()->user()->can('direct_sell.access'), 403);
+        $businessId = request()->session()->get('user.business_id');
+        $review = request()->session()->get('sales_order_partial_invoice_review.'.$token);
+        if (empty($review) || (int) $review['sales_order_id'] !== (int) $id) {
+            return redirect()->route('sales-order.show', [$id])->with('status', [
+                'success' => 0,
+                'msg' => 'The sale review expired. Please select the receipt quantities again.',
+            ]);
+        }
+        $order = Transaction::where('business_id', $businessId)->where('type', 'sales_order')
+            ->with(['contact', 'location', 'tax'])->findOrFail($id);
+        $quantities = collect($review['quantities']);
+        $lines = TransactionSellLine::where('transaction_id', $order->id)->whereNull('parent_sell_line_id')
+            ->whereIn('id', $quantities->keys())->with(['product.unit', 'variations'])->get();
+        if ($lines->count() !== $quantities->count()) {
+            return redirect()->route('sales-order.show', [$id])->with('status', [
+                'success' => 0,
+                'msg' => 'The selected sale lines are no longer available. Please select the receipt quantities again.',
+            ]);
+        }
+        $itemsTotal = $lines->sum(function ($line) use ($quantities) {
+            return (float) $quantities[$line->id] * (float) $line->unit_price_inc_tax;
+        });
+        $receipt = null;
+        if (!empty($review['purchase_receipt_id'])) {
+            $receipt = Transaction::where('business_id', $businessId)->where('type', 'purchase')
+                ->where('status', 'received')->find($review['purchase_receipt_id']);
+        }
+        return view('sales_order.partial_invoice_review', [
+            'order' => $order,
+            'lines' => $lines,
+            'quantities' => $quantities,
+            'itemsTotal' => $itemsTotal,
+            'receipt' => $receipt,
+            'receiptId' => $review['purchase_receipt_id'],
+            'idempotencyKey' => $review['idempotency_key'],
+            'reviewToken' => $token,
+        ]);
+    }
+
     public function storePartialInvoice(Request $request, $id)
     {
         abort_unless(auth()->user()->can('sell.create') || auth()->user()->can('direct_sell.access'), 403);
-        $request->validate(['quantities' => 'required|array', 'quantities.*' => 'nullable|numeric|min:0', 'purchase_receipt_id' => 'nullable|integer', 'idempotency_key' => 'required|string|max:64']);
+        $request->validate(['quantities' => 'required|array', 'quantities.*' => 'nullable|numeric|min:0', 'purchase_receipt_id' => 'nullable|integer', 'idempotency_key' => 'required|string|max:64', 'review_token' => 'nullable|string|size:32']);
         $businessId = $request->session()->get('user.business_id');
 
         try {
@@ -343,6 +424,10 @@ class SalesOrderController extends Controller
             });
 
             SellCreatedOrModified::dispatch($invoice);
+
+            if ($request->filled('review_token')) {
+                $request->session()->forget('sales_order_partial_invoice_review.'.$request->input('review_token'));
+            }
 
             return redirect()->route('sales-order.show', [$id])->with('status', [
                 'success' => 1, 'msg' => 'Partial invoice '.$invoice->invoice_no.' created.',

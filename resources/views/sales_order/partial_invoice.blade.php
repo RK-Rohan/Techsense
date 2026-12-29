@@ -6,7 +6,7 @@
 <section class="content">
     @include('layouts.partials.error')
     <div class="box box-solid"><div class="box-body">
-        <form method="post" action="{{ route('sales-order.partial-invoice.store', $order->id) }}">
+        <form method="post" action="{{ route('sales-order.partial-invoice.review', $order->id) }}">
             @csrf
             <input type="hidden" name="idempotency_key" value="{{ $idempotencyKey }}">
             @if(!empty($receiptId))<input type="hidden" name="purchase_receipt_id" value="{{ $receiptId }}">@endif
@@ -33,7 +33,7 @@
             </table></div>
             <div class="alert alert-info">Tax and VAT are copied from the Sales Order and recalculated for selected quantities. Fixed discounts and charges are allocated by the selected order value.</div>
             <a class="btn btn-default" href="{{ route('sales-order.show', $order->id) }}">Cancel</a>
-            <button class="btn btn-primary" type="submit">Create Final Invoice</button>
+            <button class="btn btn-primary" type="submit">Continue to Sales Form</button>
         </form>
     </div></div>
 </section>
