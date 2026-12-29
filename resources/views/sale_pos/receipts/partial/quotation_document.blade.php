@@ -23,9 +23,9 @@
     <table class="quotation-items">
         <thead><tr>
             <th style="width:4%;">SL.</th><th style="width:13%;">Part/Model<br>Number</th>
-            <th style="width:30%;">Item Name &amp; Description</th><th style="width:11%;">Delivery<br>Time</th>
-            <th style="width:6%;">Unit</th><th style="width:5%;">Qty</th>
-            <th style="width:21%;">Unit Price (TK)</th><th style="width:10%;">Total<br>Price(TK)</th>
+            <th style="width:28%;">Item Name &amp; Description</th><th style="width:10%;">Delivery<br>Time</th>
+            <th style="width:6%;">Unit</th><th style="width:7%;">Qty</th>
+            <th style="width:20%;">Unit Price (TK)</th><th style="width:12%;">Total<br>Price(TK)</th>
         </tr></thead>
         <tbody>
         @forelse($receipt_details->lines as $line)
@@ -41,11 +41,11 @@
                     @if(!empty($line['warranty_name']))<div>{{ $line['warranty_name'] }}</div>@endif
                 </td>
                 <td class="quotation-center">{{ $line['delivery_time'] ?? $line['product_custom_fields'] ?? '' }}</td>
-                <td class="quotation-center">{{ $line['units'] ?? '' }}</td><td class="quotation-center">{{ $line['quantity'] }}</td>
+                <td class="quotation-center">{{ $line['units'] ?? '' }}</td><td class="quotation-center quotation-quantity">{{ $line['quantity'] }}</td>
                 <td class="quotation-right">{{ $line['unit_price_inc_tax'] }}</td><td class="quotation-right">{{ $line['line_total'] }}</td>
             </tr>
             @foreach($line['modifiers'] ?? [] as $modifier)
-                <tr><td></td><td>{{ $modifier['sub_sku'] ?? '' }}</td><td>{{ $modifier['name'] }} {{ $modifier['variation'] ?? '' }}</td><td></td><td class="quotation-center">{{ $modifier['units'] ?? '' }}</td><td class="quotation-center">{{ $modifier['quantity'] }}</td><td class="quotation-right">{{ $modifier['unit_price_inc_tax'] }}</td><td class="quotation-right">{{ $modifier['line_total'] }}</td></tr>
+                <tr><td></td><td>{{ $modifier['sub_sku'] ?? '' }}</td><td>{{ $modifier['name'] }} {{ $modifier['variation'] ?? '' }}</td><td></td><td class="quotation-center">{{ $modifier['units'] ?? '' }}</td><td class="quotation-center quotation-quantity">{{ $modifier['quantity'] }}</td><td class="quotation-right">{{ $modifier['unit_price_inc_tax'] }}</td><td class="quotation-right">{{ $modifier['line_total'] }}</td></tr>
             @endforeach
         @empty
             <tr><td colspan="8">&nbsp;</td></tr>
@@ -55,7 +55,6 @@
     <table class="quotation-summary"><tr>
         <td style="width:60%;"><b>Amount In Words : {{ $receipt_details->total_in_words ?? '' }} Taka Only</b></td>
         <td style="width:40%;"><table class="quotation-totals">
-            <tr><th>Items Total:</th><td>{{ $receipt_details->items_subtotal }}</td></tr>
             <tr><th>{!! $receipt_details->subtotal_label !!}</th><td>{{ $receipt_details->subtotal }}</td></tr>
             @foreach(['shipping_charges', 'packing_charge'] as $charge)
                 @if(!empty($receipt_details->$charge))<tr><th>{!! $receipt_details->{$charge . '_label'} ?? $charge !!}</th><td>(+) {{ $receipt_details->$charge }}</td></tr>@endif

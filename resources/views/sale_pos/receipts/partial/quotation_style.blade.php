@@ -21,6 +21,7 @@
     .quotation-document .quotation-sales { margin: 12pt 0; }
     .quotation-document .quotation-items { table-layout: fixed; }
     .quotation-document .quotation-items th, .quotation-document .quotation-items td { border: .75pt solid #000; padding: 1pt; vertical-align: middle; overflow-wrap: break-word; word-wrap: break-word; }
+    .quotation-document .quotation-items td.quotation-quantity { white-space: nowrap; overflow-wrap: normal; word-wrap: normal; }
     .quotation-document .quotation-items th { text-align: center; font-weight: bold; background: #fff; padding: 2pt 1pt; }
     .quotation-document .quotation-items thead { display: table-header-group; }
     .quotation-document .quotation-items tr { page-break-inside: avoid; }
