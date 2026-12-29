@@ -12,7 +12,7 @@
             <div class="box-tools pull-right">
                 @if($purchaseOrders->isNotEmpty())
                     @php $primaryPurchaseOrder = $purchaseOrders->first(); @endphp
-                    <a class="btn btn-default btn-modal" href="{{ action([\App\Http\Controllers\PurchaseOrderController::class, 'show'], [$primaryPurchaseOrder->id]) }}" data-container=".view_modal"><i class="fa fa-eye"></i> Show Purchase Order</a>
+                    <a class="btn btn-default btn-modal" href="#" data-href="{{ action([\App\Http\Controllers\PurchaseOrderController::class, 'show'], [$primaryPurchaseOrder->id]) }}" data-container=".view_modal"><i class="fa fa-eye"></i> Show Purchase Order</a>
                 @else
                     @can('purchase_order.create')
                         <a class="btn btn-default" href="{{ action([\App\Http\Controllers\PurchaseOrderController::class, 'create']) }}?sales_order_id={{ $order->id }}"><i class="fa fa-plus"></i> Create Purchase Order</a>
@@ -39,7 +39,7 @@
                 <h4 id="purchase-orders">Purchase Orders</h4>
                 <ul>
                     @foreach($purchaseOrders as $purchaseOrder)
-                        <li><a href="{{ action([\App\Http\Controllers\PurchaseOrderController::class, 'show'], [$purchaseOrder->id]) }}" class="btn-modal" data-container=".view_modal">{{ $purchaseOrder->ref_no }}</a> — {{ ucfirst($purchaseOrder->status) }}</li>
+                        <li><a href="#" data-href="{{ action([\App\Http\Controllers\PurchaseOrderController::class, 'show'], [$purchaseOrder->id]) }}" class="btn-modal" data-container=".view_modal">{{ $purchaseOrder->ref_no }}</a> — {{ ucfirst($purchaseOrder->status) }}</li>
                     @endforeach
                 </ul>
             @endif
