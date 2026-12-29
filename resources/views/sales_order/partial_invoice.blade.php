@@ -15,10 +15,11 @@
                 <thead><tr><th>Invoice</th><th>Product</th><th>Available</th><th>Invoice Now</th><th>Unit Price</th></tr></thead>
                 <tbody>
                 @foreach($lines as $line)
+                    @php $available_quantity = (float) $line->fulfillment['available']; @endphp
                     <tr>
                         <td><input type="checkbox" checked class="invoice-line-toggle"></td>
                         <td>{{ $line->product->name ?? '' }} {{ $line->variations->name ?? '' }}</td>
-                        <td class="available-qty">@format_quantity($line->fulfillment['available'])</td>
+                        <td class="available-qty">@format_quantity($available_quantity)</td>
                         <td><input class="form-control input_number invoice-qty" type="number" min="0" max="{{ $line->fulfillment['available'] }}" step="0.0001" name="quantities[{{ $line->id }}]" value="{{ $line->fulfillment['available'] }}"></td>
                         <td>@format_currency($line->unit_price_inc_tax)</td>
                     </tr>
