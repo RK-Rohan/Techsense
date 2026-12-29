@@ -10,7 +10,6 @@
 	#add_purchase_form .purchase-header-fields::before,
 	#add_purchase_form .purchase-header-fields::after { display: none; }
 	#add_purchase_form .purchase-header-fields > [class*="col-"] { float: none; min-width: 0; }
-	#add_purchase_form .purchase-order-file-help { margin: 3px 0 0; font-size: 11px; line-height: 1.25; }
 	@media (max-width: 767px) {
 		#add_purchase_form .purchase-header-fields > [class*="col-"] { width: 100%; }
 	}
@@ -42,6 +41,7 @@
 	@endif
 	@component('components.widget', ['class' => 'box-solid'])
 		<input type="hidden" id="is_purchase_order">
+		<input type="hidden" name="location_id" id="location_id" value="{{ $purchase_order_location_id }}">
 		<div class="row purchase-header-fields">
 			<div class="@if(!empty($default_purchase_status)) col-sm-4 @else col-sm-3 @endif">
 				<div class="form-group">
@@ -91,23 +91,7 @@
 				</div>
 			</div>
 				
-			@if(count($business_locations) == 1)
-				@php 
-					$default_location = current(array_keys($business_locations->toArray()));
-					$search_disable = false; 
-				@endphp
-			@else
-				@php $default_location = null;
-				$search_disable = true;
-				@endphp
-			@endif
-			<div class="col-sm-3">
-				<div class="form-group">
-					{!! Form::label('location_id', __('purchase.business_location').':*') !!}
-					@show_tooltip(__('tooltip.purchase_location'))
-					{!! Form::select('location_id', $business_locations, $default_location, ['class' => 'form-control select2', 'placeholder' => __('messages.please_select'), 'required'], $bl_attributes); !!}
-				</div>
-			</div>
+			@php $search_disable = false; @endphp
 
 			<!-- Currency Exchange Rate -->
 			<div class="col-sm-3 @if(!$currency_details->purchase_in_diff_currency) hide @endif">
@@ -158,13 +142,6 @@
 
 		</div>
 	<div class="row purchase-header-fields">
-		<div class="col-sm-3">
-			<div class="form-group">
-				{!! Form::label('document', __('purchase.attach_document') . ':') !!}
-				{!! Form::file('document', ['id' => 'upload_document', 'accept' => implode(',', array_keys(config('constants.document_upload_mimes_types')))]); !!}
-				<p class="help-block purchase-order-file-help">@lang('purchase.max_file_size', ['size' => (config('constants.document_size_limit') / 1000000)]) | PDF, CSV, ZIP, DOC, DOCX, JPEG, JPG, PNG</p>
-			</div>
-		</div>
 		<div class="col-sm-3">
 			<div class="form-group">
 				{!! Form::label('tracking_number', __('lang_v1.tracking_number') . ':') !!}
@@ -454,16 +431,6 @@
 		        </div>
 		    </div>
         @endif
-        <div class="col-md-4">
-            <div class="form-group">
-                {!! Form::label('shipping_documents', __('lang_v1.shipping_documents') . ':') !!}
-                {!! Form::file('shipping_documents[]', ['id' => 'shipping_documents', 'multiple', 'accept' => implode(',', array_keys(config('constants.document_upload_mimes_types')))]); !!}
-                <p class="help-block">
-                	@lang('purchase.max_file_size', ['size' => (config('constants.document_size_limit') / 1000000)])
-                	@includeIf('components.document_help_text')
-                </p>
-            </div>
-        </div>        
 	</div>
 	<div class="row">
 			<div class="col-md-12 text-center">
@@ -607,16 +574,7 @@
                 ignoreReadonly: true,
             });
 
-            $('#shipping_documents').fileinput({
-		        showUpload: false,
-		        showPreview: false,
-		        browseLabel: LANG.file_browse_label,
-		        removeLabel: LANG.remove,
-		    });
-
-			if($('#location_id').length){
-				$('#location_id').change();
-			}
+			$('#location_id').change();
 			$('#shipping_line_id').select2({width: '100%'});
 			$('#purchase_investors_table .investor-select').select2({width: '100%'});
 			var investorIndex = 1;

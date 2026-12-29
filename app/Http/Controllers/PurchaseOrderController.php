@@ -291,9 +291,11 @@ class PurchaseOrderController extends Controller
         $sales_order = null;
         $sales_order_purchase_items = [];
         $sales_order_purchase_custom_fields = [];
+        $purchase_order_location_id = session('user.location_id');
         if (request()->filled('sales_order_id')) {
             $sales_order = Transaction::where('business_id', $business_id)->where('type', 'sales_order')
                 ->where('receipt_fulfillment_enabled', 1)->with(['sell_lines', 'contact'])->findOrFail(request()->input('sales_order_id'));
+            $purchase_order_location_id = $sales_order->location_id;
 
             foreach ($sales_order->sell_lines->whereNull('parent_sell_line_id') as $sales_order_line) {
                 $already_purchased = (float) PurchaseLine::where('sales_order_line_id', $sales_order_line->id)->sum('quantity');
@@ -337,8 +339,14 @@ class PurchaseOrderController extends Controller
             }
         }
 
+        if (! empty($sales_order)) {
+            abort_unless($business_locations->has($sales_order->location_id), 403, 'You cannot create a Purchase Order for this Sales Order location.');
+        } elseif (empty($purchase_order_location_id) || ! $business_locations->has($purchase_order_location_id)) {
+            $purchase_order_location_id = $business_locations->keys()->first();
+        }
+
         return view('purchase_order.create')
-            ->with(compact('taxes', 'business_locations', 'currency_details', 'customer_groups', 'types', 'shortcuts', 'bl_attributes', 'shipping_statuses', 'shipping_lines', 'investors', 'users', 'common_settings', 'custom_labels', 'sales_order', 'sales_order_purchase_items', 'sales_order_purchase_custom_fields'));
+            ->with(compact('taxes', 'business_locations', 'currency_details', 'customer_groups', 'types', 'shortcuts', 'bl_attributes', 'shipping_statuses', 'shipping_lines', 'investors', 'users', 'common_settings', 'custom_labels', 'sales_order', 'sales_order_purchase_items', 'sales_order_purchase_custom_fields', 'purchase_order_location_id'));
     }
 
     /**
@@ -364,6 +372,13 @@ class PurchaseOrderController extends Controller
             $transaction_data = $request->only(['ref_no', 'contact_id', 'transaction_date', 'total_before_tax', 'location_id', 'discount_type', 'discount_amount', 'tax_id', 'tax_amount', 'shipping_details', 'shipping_charges', 'final_total', 'additional_notes', 'exchange_rate', 'pay_term_number', 'pay_term_type', 'shipping_address', 'shipping_status', 'delivered_to', 'delivery_date', 'purchase_requisition_ids', 'tracking_number', 'custom_field_1', 'custom_field_2', 'custom_field_3', 'custom_field_4', 'supplier_note']);
 
             $exchange_rate = $transaction_data['exchange_rate'];
+            $permitted_locations = auth()->user()->permitted_locations();
+            $location_rule = Rule::exists('business_locations', 'id')->where(function ($query) use ($business_id, $permitted_locations) {
+                $query->where('business_id', $business_id);
+                if ($permitted_locations !== 'all') {
+                    $query->whereIn('id', $permitted_locations);
+                }
+            });
 
             if ($request->has('shipping_custom_field_1')) {
                 $transaction_data['shipping_custom_field_1'] = $request->input('shipping_custom_field_1');
@@ -390,9 +405,8 @@ class PurchaseOrderController extends Controller
                 'contact_id' => 'required',
                 'transaction_date' => 'required',
                 'total_before_tax' => 'required',
-                'location_id' => 'required',
+                'location_id' => ['required', $location_rule],
                 'final_total' => 'required',
-                'document' => 'file|max:'.(config('constants.document_size_limit') / 1000),
                 'investors' => 'nullable|array',
                 'investors.*.investor_id' => 'nullable|integer|exists:investors,id',
                 'investors.*.amount' => 'nullable|string|max:50',
@@ -466,9 +480,6 @@ class PurchaseOrderController extends Controller
                 $transaction_data['additional_expense_value_4'] = $this->productUtil->num_uf($request->input('additional_expense_value_4'), $currency_details) * $exchange_rate;
             }
 
-            //upload document
-            $transaction_data['document'] = $this->transactionUtil->uploadFile($request, 'document', 'documents');
-
             DB::beginTransaction();
 
             //Update reference count
@@ -483,9 +494,6 @@ class PurchaseOrderController extends Controller
             foreach ($purchase_investors as $purchase_investor) {
                 $transaction->purchase_investors()->create($purchase_investor + ['business_id' => $business_id]);
             }
-
-            //Upload Shipping documents
-            Media::uploadMedia($business_id, $transaction, $request, 'shipping_documents', false, 'shipping_document');
 
             $purchase_lines = [];
             $purchases = $request->input('purchases');
