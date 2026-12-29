@@ -69,12 +69,6 @@
 						{!! Form::select('pay_term_type', ['months' => __('lang_v1.months'), 'days' => __('lang_v1.days')], null, ['class' => 'form-control width-60 pull-left', 'placeholder' => __('messages.please_select'), 'id' => 'pay_term_type']); !!}
 					</div>
 				</div>
-				@if(!empty($sales_order))
-					<div class="form-group">
-						{!! Form::label('sales_order_reference', __('lang_v1.sales_order') . ':') !!}
-						{!! Form::text('sales_order_reference', $sales_order->invoice_no, ['class' => 'form-control', 'readonly']); !!}
-					</div>
-				@endif
 			</div>
 			<div class="@if(!empty($default_purchase_status)) col-sm-4 @else col-sm-3 @endif">
 				<div class="form-group">
@@ -98,12 +92,6 @@
 						{!! Form::text('delivery_date', null, ['class' => 'form-control']); !!}
 					</div>
 				</div>
-				@if(!empty($sales_order))
-					<div class="form-group">
-						{!! Form::label('sales_order_customer', __('contact.customer') . ':') !!}
-						{!! Form::text('sales_order_customer', $sales_order->contact->name ?? '', ['class' => 'form-control', 'readonly']); !!}
-					</div>
-				@endif
 			</div>
 				
 			@php $search_disable = false; @endphp
@@ -126,17 +114,51 @@
 			</div>
 
 		</div>
+	@php
+		$purchase_custom_fields = $custom_labels['purchase'] ?? [];
+		$company_field_index = collect([1, 2, 3, 4])->first(function ($index) use ($purchase_custom_fields) {
+			return stripos($purchase_custom_fields['custom_field_'.$index] ?? '', 'company name') !== false;
+		});
+		if (!$company_field_index && empty($purchase_custom_fields['custom_field_1'])) $company_field_index = 1;
+		$client_po_field_index = collect([1, 2, 3, 4])->first(function ($index) use ($purchase_custom_fields) {
+			return preg_match('/\\bp\\.?\\s?o\\b|client\\s*p\\.?\\s?o/i', $purchase_custom_fields['custom_field_'.$index] ?? '');
+		});
+		if (!$client_po_field_index && empty($purchase_custom_fields['custom_field_2'])) $client_po_field_index = 2;
+	@endphp
+	<div class="row purchase-header-fields">
+		@if(!empty($sales_order))
+			<div class="col-sm-3">
+				<div class="form-group">
+					{!! Form::label('sales_order_reference', __('lang_v1.sales_order') . ':') !!}
+					{!! Form::text('sales_order_reference', $sales_order->invoice_no, ['class' => 'form-control', 'readonly']); !!}
+				</div>
+			</div>
+			<div class="col-sm-3">
+				<div class="form-group">
+					{!! Form::label('sales_order_customer', __('contact.customer') . ':') !!}
+					{!! Form::text('sales_order_customer', $sales_order->contact->name ?? '', ['class' => 'form-control', 'readonly']); !!}
+				</div>
+			</div>
+		@endif
+		@if($company_field_index)
+			@php
+				$company_field_key = 'custom_field_'.$company_field_index;
+				$company_field_label = $purchase_custom_fields[$company_field_key] ?? 'Company Name';
+				$company_field_required = !empty($purchase_custom_fields['is_'.$company_field_key.'_required']) && $purchase_custom_fields['is_'.$company_field_key.'_required'] == 1;
+			@endphp
+			<div class="col-sm-3">
+				<div class="form-group">
+					{!! Form::label($company_field_key, $company_field_label.($company_field_required ? ':*' : ':')) !!}
+					{!! Form::text($company_field_key, $sales_order_purchase_custom_fields[$company_field_index] ?? null, ['class' => 'form-control', 'placeholder' => $company_field_label, 'required' => $company_field_required]); !!}
+				</div>
+			</div>
+		@endif
+	</div>
 	<div class="row purchase-header-fields">
 		<div class="col-sm-3">
 			<div class="form-group">
-				{!! Form::label('tracking_number', __('lang_v1.tracking_number') . ':') !!}
-				{!! Form::text('tracking_number', null, ['class' => 'form-control', 'placeholder' => __('lang_v1.tracking_number')]); !!}
-			</div>
-		</div>
-		<div class="col-sm-3">
-			<div class="form-group">
 				{!! Form::label('shipping_status', __('lang_v1.shipping_status') . ':') !!}
-				{!! Form::select('shipping_status', $shipping_statuses, null, ['class' => 'form-control select2', 'placeholder' => __('messages.please_select')]); !!}
+				{!! Form::select('shipping_status', $shipping_statuses, 'ordered', ['class' => 'form-control select2', 'placeholder' => __('messages.please_select')]); !!}
 			</div>
 		</div>
 		<div class="col-sm-3">
@@ -145,18 +167,32 @@
 				{!! Form::select('shipping_line_ids[]', $shipping_lines, null, ['class' => 'form-control select2', 'multiple' => true, 'id' => 'shipping_line_id', 'style' => 'width:100%']); !!}
 			</div>
 		</div>
-		@php
-			$purchase_custom_fields = $custom_labels['purchase'] ?? [];
-		@endphp
+		@if($client_po_field_index)
+			@php
+				$client_po_field_key = 'custom_field_'.$client_po_field_index;
+				$client_po_field_label = $purchase_custom_fields[$client_po_field_key] ?? 'Client PO';
+				$client_po_field_required = !empty($purchase_custom_fields['is_'.$client_po_field_key.'_required']) && $purchase_custom_fields['is_'.$client_po_field_key.'_required'] == 1;
+			@endphp
+			<div class="col-sm-3">
+				<div class="form-group">
+					{!! Form::label($client_po_field_key, $client_po_field_label.($client_po_field_required ? ':*' : ':')) !!}
+					{!! Form::text($client_po_field_key, $sales_order_purchase_custom_fields[$client_po_field_index] ?? null, ['class' => 'form-control', 'placeholder' => $client_po_field_label, 'required' => $client_po_field_required]); !!}
+				</div>
+			</div>
+		@endif
+		<div class="col-sm-3">
+			<div class="form-group">
+				{!! Form::label('tracking_number', __('lang_v1.tracking_number') . ':') !!}
+				{!! Form::text('tracking_number', null, ['class' => 'form-control', 'placeholder' => __('lang_v1.tracking_number')]); !!}
+			</div>
+		</div>
 		@foreach([1, 2, 3, 4] as $custom_field_index)
 			@php
 				$custom_field_key = 'custom_field_'.$custom_field_index;
 				$custom_field_label = $purchase_custom_fields[$custom_field_key] ?? '';
-				if (empty($custom_field_label) && $custom_field_index === 1) $custom_field_label = 'Company Name';
-				if (empty($custom_field_label) && $custom_field_index === 2) $custom_field_label = 'Client PO';
 				$custom_field_required = !empty($purchase_custom_fields['is_'.$custom_field_key.'_required']) && $purchase_custom_fields['is_'.$custom_field_key.'_required'] == 1;
 			@endphp
-			@if(!empty($custom_field_label) && stripos($custom_field_label, 'sales invoice') === false)
+			@if(!empty($custom_field_label) && stripos($custom_field_label, 'sales invoice') === false && $custom_field_index !== $company_field_index && $custom_field_index !== $client_po_field_index)
 				<div class="col-sm-3">
 					<div class="form-group">
 						{!! Form::label($custom_field_key, $custom_field_label.($custom_field_required ? ':*' : ':')) !!}
