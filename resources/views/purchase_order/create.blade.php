@@ -151,12 +151,6 @@
 	<div class="row purchase-header-fields">
 		<div class="col-sm-3">
 			<div class="form-group">
-				{!! Form::label('shipping_status', __('lang_v1.shipping_status') . ':') !!}
-				{!! Form::select('shipping_status', $shipping_statuses, 'ordered', ['class' => 'form-control select2', 'placeholder' => __('messages.please_select')]); !!}
-			</div>
-		</div>
-		<div class="col-sm-3">
-			<div class="form-group">
 				{!! Form::label('shipping_line_id', __('lang_v1.shipping_line') . ':') !!}
 				{!! Form::select('shipping_line_ids[]', $shipping_lines, null, ['class' => 'form-control select2', 'multiple' => true, 'id' => 'shipping_line_id', 'style' => 'width:100%']); !!}
 			</div>
@@ -174,12 +168,6 @@
 				</div>
 			</div>
 		@endif
-		<div class="col-sm-3">
-			<div class="form-group">
-				{!! Form::label('tracking_number', __('lang_v1.tracking_number') . ':') !!}
-				{!! Form::text('tracking_number', null, ['class' => 'form-control', 'placeholder' => __('lang_v1.tracking_number')]); !!}
-			</div>
-		</div>
 		@foreach([1, 2, 3, 4] as $custom_field_index)
 			@php
 				$custom_field_key = 'custom_field_'.$custom_field_index;
@@ -339,7 +327,7 @@
 		<div class="col-md-4">
 			<div class="form-group">
 	            {!! Form::label('shipping_status', __('lang_v1.shipping_status')) !!}
-	            {!! Form::select('shipping_status',$shipping_statuses, null, ['class' => 'form-control','placeholder' => __('messages.please_select')]); !!}
+	            {!! Form::select('shipping_status',$shipping_statuses, 'ordered', ['class' => 'form-control','placeholder' => __('messages.please_select')]); !!}
 	        </div>
 		</div>
 		<div class="col-md-4">
