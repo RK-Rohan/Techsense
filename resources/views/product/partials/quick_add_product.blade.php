@@ -313,6 +313,33 @@
       });
     });
 
+    $(document).on('submit', 'form#quick_add_brand_form', function(e) {
+      e.preventDefault();
+      var form = $(this);
+
+      $.ajax({
+        method: 'POST',
+        url: form.attr('action'),
+        dataType: 'json',
+        data: form.serialize(),
+        beforeSend: function() {
+          __disable_submit_button(form.find('button[type="submit"]'));
+        },
+        success: function(result) {
+          if (result.success == true) {
+            __append_quick_taxonomy('#brand_id', result.data);
+            $('div.quick_add_taxonomy_modal').modal('hide');
+            toastr.success(result.msg);
+          } else {
+            toastr.error(result.msg);
+          }
+        },
+        complete: function() {
+          __enable_submit_button(form.find('button[type="submit"]'));
+        }
+      });
+    });
+
     initProductDescriptionEditor(this);
 
     $("form#quick_add_product_form").validate({
