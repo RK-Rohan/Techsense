@@ -61,14 +61,19 @@ class SalesOrderController extends Controller
 
     public function convertQuotation($id)
     {
-        abort_unless(auth()->user()->can('sell.create') || auth()->user()->can('direct_sell.access'), 403);
+        return $this->convertSource($id);
+    }
+
+    public function convertSource($id)
+    {
+        abort_unless(auth()->user()->can('so.create'), 403);
         $businessId = request()->session()->get('user.business_id');
-        $quotation = Transaction::where('business_id', $businessId)->where('type', 'sell')->findOrFail($id);
+        $source = Transaction::where('business_id', $businessId)->where('type', 'sell')->findOrFail($id);
         try {
-            $order = $this->fulfillmentUtil->convertQuotation($quotation, auth()->id());
+            $order = $this->fulfillmentUtil->convertSourceTransaction($source, auth()->id());
             return redirect()->action([self::class, 'show'], [$order->id])->with('status', [
                 'success' => 1,
-                'msg' => 'Quotation converted to Sales Order '.$order->invoice_no.'.',
+                'msg' => 'Source transaction converted to Sales Order '.$order->invoice_no.'.',
             ]);
         } catch (\Exception $e) {
             \Log::error('Sales Order conversion failed: '.$e->getMessage());

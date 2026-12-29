@@ -560,6 +560,7 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
     Route::get('edit-purchase-orders/{id}/status', [PurchaseOrderController::class, 'getEditPurchaseOrderStatus']);
     Route::put('update-purchase-orders/{id}/status', [PurchaseOrderController::class, 'postEditPurchaseOrderStatus']);
     Route::resource('sales-order', SalesOrderController::class)->only(['index']);
+    Route::get('sales-order/convert-source/{id}', [SalesOrderController::class, 'convertSource'])->name('sales-order.convert-source');
     Route::get('sales-order/{id}/convert-quotation', [SalesOrderController::class, 'convertQuotation'])->name('sales-order.convert-quotation');
     Route::get('sales-order/{id}', [SalesOrderController::class, 'show'])->name('sales-order.show');
     Route::get('sales-order/{id}/partial-invoice', [SalesOrderController::class, 'partialInvoice'])->name('sales-order.partial-invoice');

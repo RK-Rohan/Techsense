@@ -785,6 +785,9 @@ class SellController extends Controller
         $status = request()->get('status', '');
 
         $statuses = Transaction::sell_statuses();
+        if (auth()->user()->can('so.create')) {
+            $statuses['sales_order'] = __('lang_v1.sales_order');
+        }
 
         $terms_condition = TermsCondition::all();
 
@@ -1243,6 +1246,9 @@ class SellController extends Controller
         $warranties = $is_warranty_enabled ? Warranty::forDropdown($business_id) : [];
 
         $statuses = Transaction::sell_statuses();
+        if (auth()->user()->can('so.create')) {
+            $statuses['sales_order'] = __('lang_v1.sales_order');
+        }
 
         $is_order_request_enabled = false;
         $is_crm = $this->moduleUtil->isModuleInstalled('Crm');
@@ -1503,6 +1509,15 @@ class SellController extends Controller
 
                         $html .= '<li><a target="_blank" href="' . action([\App\Http\Controllers\SellPosController::class, 'downloadQuotationPdf'], [$row->id]) . '" ><i class="fas fa-print" aria-hidden="true"></i> ' . __('lang_v1.print_invoice') . '</a></li>';
 
+                        $convertedSalesOrder = Transaction::where('business_id', request()->session()->get('user.business_id'))
+                            ->where('type', 'sales_order')
+                            ->where(function ($query) use ($row) {
+                                $query->where('source_transaction_id', $row->id)->orWhere('source_quotation_id', $row->id);
+                            })->first();
+                        if ($convertedSalesOrder && (auth()->user()->can('so.view_all') || auth()->user()->can('so.view_own'))) {
+                            $html .= '<li><a href="' . route('sales-order.show', [$convertedSalesOrder->id]) . '"><i class="fas fa-file-invoice"></i> Open Sales Order</a></li>';
+                        }
+
                         if (config('constants.enable_download_pdf')) {
                             $sub_status = $row->sub_status == 'proforma' ? 'proforma' : '';
                             $html .= '<li>
@@ -1514,19 +1529,24 @@ class SellController extends Controller
 
                         //Quotation -> draft -> sale: a quotation first becomes a draft.
                         if ($row->sub_status == 'quotation') {
-                            if (auth()->user()->can('sell.create') || auth()->user()->can('direct_sell.access')) {
-                                $html .= '<li><a href="' . route('sales-order.convert-quotation', [$row->id]) . '" class="convert-quotation-to-sales-order"><i class="fas fa-file-invoice"></i> Convert to Sales Order</a></li>';
+                            if (!$convertedSalesOrder && auth()->user()->can('so.create')) {
+                                $html .= '<li><a href="' . route('sales-order.convert-source', [$row->id]) . '" class="convert-quotation-to-sales-order"><i class="fas fa-file-invoice"></i> Convert to Sales Order</a></li>';
                                 $html .= '<li>
                                         <a href="' . action([\App\Http\Controllers\SellPosController::class, 'convertQuotationToDraft'], [$row->id]) . '" class="convert-quotation-to-draft"><i class="fas fa-sync-alt"></i>' . __('lang_v1.convert_to_draft') . '</a>
                                     </li>';
                             }
-                        } elseif ((auth()->user()->can('sell.create') || auth()->user()->can('direct_sell.access')) && config('constants.enable_convert_draft_to_invoice')) {
+                        } elseif (!$convertedSalesOrder && $row->sub_status != 'proforma' && auth()->user()->can('so.create')) {
+                            $html .= '<li><a href="' . route('sales-order.convert-source', [$row->id]) . '" class="convert-draft-to-sales-order"><i class="fas fa-file-invoice"></i> Convert to Sales Order</a></li>';
+                            if ((auth()->user()->can('sell.create') || auth()->user()->can('direct_sell.access')) && config('constants.enable_convert_draft_to_invoice')) {
                             $html .= '<li>
                                         <a href="' . action([\App\Http\Controllers\SellPosController::class, 'convertToInvoice'], [$row->id]) . '" class="convert-draft"><i class="fas fa-sync-alt"></i>' . __('lang_v1.convert_to_invoice') . '</a>
                                     </li>';
+                            }
+                        } elseif (!$convertedSalesOrder && (auth()->user()->can('sell.create') || auth()->user()->can('direct_sell.access')) && config('constants.enable_convert_draft_to_invoice')) {
+                            $html .= '<li><a href="' . action([\App\Http\Controllers\SellPosController::class, 'convertToInvoice'], [$row->id]) . '" class="convert-draft"><i class="fas fa-sync-alt"></i>' . __('lang_v1.convert_to_invoice') . '</a></li>';
                         }
 
-                        if ($row->sub_status != 'proforma' && $row->sub_status != 'quotation') {
+                        if (!$convertedSalesOrder && $row->sub_status != 'proforma' && $row->sub_status != 'quotation') {
                             $html .= '<li>
                                         <a href="' . action([\App\Http\Controllers\SellPosController::class, 'convertToProforma'], [$row->id]) . '" class="convert-to-proforma"><i class="fas fa-sync-alt"></i>' . __('lang_v1.convert_to_proforma') . '</a>
                                     </li>';

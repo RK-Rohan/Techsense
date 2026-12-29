@@ -10,35 +10,50 @@ use Illuminate\Validation\ValidationException;
 
 class SalesOrderFulfillmentUtil
 {
-    /** Convert a quotation into one immutable Sales Order, idempotently. */
-    public function convertQuotation($quotation, $userId)
+    /** Convert a quotation or ordinary draft into one Sales Order, idempotently. */
+    public function convertSourceTransaction($source, $userId)
     {
-        return DB::transaction(function () use ($quotation, $userId) {
-            $quotation = Transaction::where('business_id', $quotation->business_id)
-                ->where('type', 'sell')->where('is_quotation', 1)->where('status', 'draft')
-                ->lockForUpdate()->findOrFail($quotation->id);
+        return DB::transaction(function () use ($source, $userId) {
+            $source = Transaction::where('business_id', $source->business_id)
+                ->where('type', 'sell')->where('status', 'draft')
+                ->where(function ($query) {
+                    $query->where('is_quotation', 1)
+                        ->orWhere(function ($draft) {
+                            $draft->where('is_quotation', 0)->whereNull('sub_status');
+                        })->orWhere(function ($proforma) {
+                            $proforma->where('is_quotation', 0)->where('sub_status', 'proforma');
+                        });
+                })
+                ->lockForUpdate()->findOrFail($source->id);
 
-            $existing = Transaction::where('business_id', $quotation->business_id)
-                ->where('source_quotation_id', $quotation->id)->first();
+            $existing = Transaction::where('business_id', $source->business_id)
+                ->where('type', 'sales_order')
+                ->where(function ($query) use ($source) {
+                    $query->where('source_transaction_id', $source->id);
+                    if ((int) $source->is_quotation === 1) {
+                        $query->orWhere('source_quotation_id', $source->id);
+                    }
+                })->first();
             if ($existing) {
                 return $existing;
             }
 
-            $order = $quotation->replicate();
+            $order = $source->replicate();
             $order->type = 'sales_order';
             $order->status = 'ordered';
             $order->is_quotation = 0;
             $order->sub_status = null;
             $order->invoice_no = app(TransactionUtil::class)->getInvoiceNumber(
-                $quotation->business_id, 'draft', $quotation->location_id, null, 'sales_order'
+                $source->business_id, 'draft', $source->location_id, null, 'sales_order'
             );
-            $order->source_quotation_id = $quotation->id;
+            $order->source_transaction_id = $source->id;
+            $order->source_quotation_id = (int) $source->is_quotation === 1 ? $source->id : null;
             $order->receipt_fulfillment_enabled = true;
             $order->created_by = $userId;
             $order->payment_status = null;
             $order->save();
 
-            foreach ($quotation->sell_lines as $sourceLine) {
+            foreach ($source->sell_lines as $sourceLine) {
                 $line = $sourceLine->replicate();
                 $line->transaction_id = $order->id;
                 $line->so_line_id = null;
@@ -46,12 +61,18 @@ class SalesOrderFulfillmentUtil
                 $line->save();
             }
 
-            foreach ($quotation->tcTransactions as $term) {
+            foreach ($source->tcTransactions as $term) {
                 $order->tcTransactions()->create(['tc_id' => $term->tc_id]);
             }
 
             return $order;
         });
+    }
+
+    /** Backward-compatible method name used by existing quotation links. */
+    public function convertQuotation($quotation, $userId)
+    {
+        return $this->convertSourceTransaction($quotation, $userId);
     }
 
     /** Make received quantity eligible only where a PO line explicitly maps to this SO line. */

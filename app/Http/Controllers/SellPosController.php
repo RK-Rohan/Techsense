@@ -332,7 +332,21 @@ class SellPosController extends Controller
             $input = $request->except('_token');
             $input['delivery_number'] = $request->input('delivery_number', $request->input('delivery_number_modal'));
 
-            $input['is_quotation'] = 0;
+            $convertToSalesOrder = ($input['status'] ?? null) === 'sales_order';
+            if ($convertToSalesOrder) {
+                abort_unless(auth()->user()->can('so.create'), 403, 'Sales Order permission is required.');
+                // Save the user-entered sale as its original draft first. The
+                // shared conversion service then creates the separate parent.
+                $input['type'] = 'sell';
+                $input['status'] = 'draft';
+                $input['is_quotation'] = 0;
+                $input['sub_status'] = null;
+            } elseif (($input['type'] ?? null) === 'sales_order') {
+                abort_unless(auth()->user()->can('so.create'), 403, 'Sales Order permission is required.');
+                $input['receipt_fulfillment_enabled'] = 1;
+            }
+
+            $input['is_quotation'] = $input['is_quotation'] ?? 0;
             //status is send as quotation from Add sales screen.
             if ($input['status'] == 'quotation') {
                 $input['status'] = 'draft';
@@ -625,6 +639,11 @@ class SellPosController extends Controller
 
                 $this->transactionUtil->activityLog($transaction, 'added');
 
+                if ($convertToSalesOrder) {
+                    $transaction = app(\App\Utils\SalesOrderFulfillmentUtil::class)
+                        ->convertSourceTransaction($transaction->fresh(), $user_id);
+                }
+
                 DB::commit();
 
                 SellCreatedOrModified::dispatch($transaction);
@@ -696,6 +715,12 @@ class SellPosController extends Controller
         if (!$is_direct_sale) {
             return $output;
         } else {
+            if ($convertToSalesOrder && isset($transaction) && $transaction->type == 'sales_order') {
+                return redirect()->route('sales-order.show', [$transaction->id])->with('status', [
+                    'success' => 1,
+                    'msg' => 'Sale saved and converted to Sales Order '.$transaction->invoice_no.'.',
+                ]);
+            }
             if ($input['status'] == 'draft') {
                 if (isset($input['is_quotation']) && $input['is_quotation'] == 1) {
                     return redirect()
@@ -1198,6 +1223,25 @@ class SellPosController extends Controller
 
         $existingTransaction = Transaction::where('business_id', $request->session()->get('user.business_id'))->findOrFail($id);
         abort_unless(empty($existingTransaction->parent_transaction_id), 403, 'Partial invoices must be adjusted through a controlled fulfillment reversal.');
+        $existingSalesOrder = Transaction::where('business_id', $existingTransaction->business_id)
+            ->where('type', 'sales_order')
+            ->where(function ($query) use ($existingTransaction) {
+                $query->where('source_transaction_id', $existingTransaction->id)
+                    ->orWhere('source_quotation_id', $existingTransaction->id);
+            })->first();
+        if ($existingSalesOrder) {
+            if ($request->input('status') === 'sales_order') {
+                return redirect()->route('sales-order.show', [$existingSalesOrder->id]);
+            }
+            abort(403, 'This source transaction has been converted to a Sales Order and can no longer be edited.');
+        }
+        $convertToSalesOrder = $request->input('status') === 'sales_order' && $existingTransaction->type === 'sell';
+        if ($convertToSalesOrder) {
+            abort_unless(auth()->user()->can('so.create'), 403, 'Sales Order permission is required.');
+            $request->merge(['status' => $existingTransaction->is_quotation
+                ? 'quotation'
+                : ($existingTransaction->sub_status === 'proforma' ? 'proforma' : 'draft')]);
+        }
 
         // dd($request);
         // Get the term_select array from your request
@@ -1552,6 +1596,11 @@ class SellPosController extends Controller
 
                 SellCreatedOrModified::dispatch($transaction);
 
+                if ($convertToSalesOrder) {
+                    $transaction = app(\App\Utils\SalesOrderFulfillmentUtil::class)
+                        ->convertSourceTransaction($transaction->fresh(), $user_id);
+                }
+
                 DB::commit();
 
                 if ($request->input('is_save_and_print') == 1) {
@@ -1606,6 +1655,12 @@ class SellPosController extends Controller
         if (!$is_direct_sale) {
             return $output;
         } else {
+            if ($convertToSalesOrder && isset($transaction) && $transaction->type == 'sales_order') {
+                return redirect()->route('sales-order.show', [$transaction->id])->with('status', [
+                    'success' => 1,
+                    'msg' => 'Saved and converted to Sales Order '.$transaction->invoice_no.'.',
+                ]);
+            }
             if ($input['status'] == 'draft') {
                 if (isset($input['is_quotation']) && $input['is_quotation'] == 1) {
                     return redirect()
@@ -1682,6 +1737,13 @@ class SellPosController extends Controller
         if (!auth()->user()->can('sell.delete') && !auth()->user()->can('direct_sell.delete') && !auth()->user()->can('so.delete')) {
             abort(403, 'Unauthorized action.');
         }
+
+        $businessId = request()->session()->get('user.business_id');
+        $convertedSource = Transaction::where('business_id', $businessId)->where('type', 'sales_order')
+            ->where(function ($query) use ($id) {
+                $query->where('source_transaction_id', $id)->orWhere('source_quotation_id', $id);
+            })->exists();
+        abort_unless(!$convertedSource, 403, 'A converted source transaction cannot be deleted.');
 
         if (request()->ajax()) {
             try {
@@ -2903,6 +2965,16 @@ class SellPosController extends Controller
         }
     }
 
+    private function assertSourceIsNotConvertedToSalesOrder($businessId, $sourceId)
+    {
+        $converted = Transaction::where('business_id', $businessId)->where('type', 'sales_order')
+            ->where(function ($query) use ($sourceId) {
+                $query->where('source_transaction_id', $sourceId)->orWhere('source_quotation_id', $sourceId);
+            })->exists();
+
+        abort_unless(!$converted, 403, 'This source transaction has been converted to a Sales Order.');
+    }
+
     /**
      * Converts drafts and quotations to invoice
      */
@@ -2912,9 +2984,10 @@ class SellPosController extends Controller
             abort(403, 'Unauthorized action.');
         }
 
-        try {
-            $business_id = request()->session()->get('user.business_id');
+        $business_id = request()->session()->get('user.business_id');
+        $this->assertSourceIsNotConvertedToSalesOrder($business_id, $id);
 
+        try {
             $transaction = Transaction::with([
                 'sell_lines',
                 'sell_lines.product',
@@ -3077,9 +3150,10 @@ class SellPosController extends Controller
             abort(403, 'Unauthorized action.');
         }
 
-        try {
-            $business_id = request()->session()->get('user.business_id');
+        $business_id = request()->session()->get('user.business_id');
+        $this->assertSourceIsNotConvertedToSalesOrder($business_id, $id);
 
+        try {
             $transaction = Transaction::where('business_id', $business_id)
                 ->where('status', 'draft')
                 ->findOrFail($id);
@@ -3113,6 +3187,8 @@ class SellPosController extends Controller
         if (!auth()->user()->can('sell.create') && !auth()->user()->can('direct_sell.access')) {
             abort(403, 'Unauthorized action.');
         }
+
+        $this->assertSourceIsNotConvertedToSalesOrder(request()->session()->get('user.business_id'), $id);
 
         try {
             $business_id = request()->session()->get('user.business_id');

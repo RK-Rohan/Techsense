@@ -89,6 +89,7 @@ class TransactionUtil extends Util
             'location_id' => $input['location_id'],
             'type' => $sale_type,
             'status' => $input['status'],
+            'receipt_fulfillment_enabled' => !empty($input['receipt_fulfillment_enabled']) ? 1 : 0,
             'sub_status' => !empty($input['sub_status']) ? $input['sub_status'] : null,
             'contact_id' => $input['contact_id'],
             'customer_group_id' => !empty($input['customer_group_id']) ? $input['customer_group_id'] : null,
