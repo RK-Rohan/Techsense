@@ -1,6 +1,10 @@
 @extends('layouts.app')
 @section('title', __('lang_v1.edit_purchase_order'))
 
+@section('css')
+@include('purchase.partials.compact_header_styles')
+@endsection
+
 @section('content')
 
 <!-- Content Header (Page header) -->
@@ -28,7 +32,7 @@
   <input type="hidden" id="purchase_id" value="{{ $purchase->id }}">
 
     @component('components.widget', ['class' => 'box-primary'])
-        <div class="row">
+        <div class="row purchase-header-fields">
             <div class="@if(!empty($default_purchase_status)) col-sm-4 @else col-sm-3 @endif">
               <div class="form-group">
                 {!! Form::label('supplier_id', __('purchase.supplier') . ':*') !!}
@@ -131,7 +135,7 @@
             </div>
         </div>
         @if(!empty($common_settings['enable_purchase_requisition']))
-        <div class="row">
+        <div class="row purchase-header-fields">
             <div class="col-sm-3">
                 <div class="form-group">
                     {!! Form::label('purchase_requisition_ids', __('lang_v1.purchase_requisition').':') !!}
