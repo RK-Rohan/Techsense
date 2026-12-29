@@ -2903,17 +2903,6 @@ $(document).on('hidden.bs.modal', '.view_modal', function (e) {
         $('body').addClass('modal-open');
     }
 });
-$(document).on('shown.bs.modal', '.quick_add_product_modal', function (e) {
-    if (typeof initProductDescriptionEditor === 'function') {
-        initProductDescriptionEditor(this);
-    }
-});
-$(document).on('hidden.bs.modal', '.quick_add_product_modal', function (e) {
-    if (typeof destroyProductDescriptionEditor === 'function') {
-        destroyProductDescriptionEditor(this);
-    }
-});
-
 $(window).scroll(function () {
     if ($(this).scrollTop() > 100) {
         $('.scrolltop:hidden').stop(true, true).fadeIn();

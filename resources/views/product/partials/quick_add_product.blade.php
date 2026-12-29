@@ -275,7 +275,9 @@
         $('body').addClass('modal-open');
         // The parent editor can lose its TinyMCE iframe while the nested
         // taxonomy dialog is open. Reinitialize it once the parent is visible.
-        initProductDescriptionEditor($('.quick_add_product_modal'));
+        setTimeout(function() {
+          initProductDescriptionEditor($('.quick_add_product_modal'));
+        }, 0);
       }
     });
 

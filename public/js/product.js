@@ -9,18 +9,31 @@ window.initProductDescriptionEditor = function(context) {
 
     $context.find('textarea#product_description, textarea#product_description1').each(function() {
         var editor_id = $(this).attr('id');
-        if (editor_id && !tinymce.get(editor_id)) {
-            tinymce.init({
-                selector: 'textarea#' + editor_id,
-                height: 280,
-                menubar: false,
-                plugins: 'lists link table code autoresize',
-                toolbar:
-                    'undo redo | bold italic underline | bullist numlist | alignleft aligncenter alignright alignjustify | link table | code',
-                branding: false,
-                autoresize_bottom_margin: 16,
-            });
+        if (!editor_id) {
+            return;
         }
+
+        var existing_editor = tinymce.get(editor_id);
+        if (existing_editor) {
+            // A nested Bootstrap modal can leave TinyMCE registered while its
+            // iframe has been detached from the product form. Rebuild it once
+            // the parent modal is visible again.
+            if (existing_editor.getContainer() && $.contains(document, existing_editor.getContainer())) {
+                return;
+            }
+            existing_editor.remove();
+        }
+
+        tinymce.init({
+            selector: 'textarea#' + editor_id,
+            height: 280,
+            menubar: false,
+            plugins: 'lists link table code autoresize',
+            toolbar:
+                'undo redo | bold italic underline | bullist numlist | alignleft aligncenter alignright alignjustify | link table | code',
+            branding: false,
+            autoresize_bottom_margin: 16,
+        });
     });
 };
 
