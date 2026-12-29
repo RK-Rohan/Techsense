@@ -148,17 +148,19 @@ class SalesOrderFulfillmentUtil
             $allocated = (float) SalesOrderReceiptAllocation::where('sales_order_line_id', $line->id)->sum('allocated_quantity');
             $consumed = (float) SalesOrderReceiptAllocation::where('sales_order_line_id', $line->id)->sum('invoiced_quantity');
             $invoiced = (float) $line->so_quantity_invoiced;
+            $purchased = (float) \App\PurchaseLine::where('sales_order_line_id', $line->id)->sum('quantity');
+            $delivered = $this->deliveredQuantity($order->id, $line->id);
             $line->fulfillment = [
-                'purchased' => (float) \App\PurchaseLine::where('sales_order_line_id', $line->id)->sum('quantity'),
+                'purchased' => $purchased,
                 'received' => $allocated,
                 'reserved' => max(0, $allocated - $consumed),
                 'available' => min(max(0, (float) $line->quantity - $invoiced), max(0, $allocated - $consumed)),
                 'invoiced' => $invoiced,
-                'delivered' => $this->deliveredQuantity($order->id, $line->id),
+                'delivered' => $delivered,
+                'pending_receipt' => max(0, $purchased - $allocated),
+                'pending_invoice' => max(0, (float) $line->quantity - $invoiced),
+                'pending_delivery' => max(0, $invoiced - $delivered),
             ];
-            $line->fulfillment['pending_receipt'] = max(0, $line->fulfillment['purchased'] - $line->fulfillment['received']);
-            $line->fulfillment['pending_invoice'] = max(0, (float) $line->quantity - $invoiced);
-            $line->fulfillment['pending_delivery'] = max(0, $invoiced - $line->fulfillment['delivered']);
             return $line;
         });
     }
