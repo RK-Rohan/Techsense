@@ -10,11 +10,13 @@
         <div class="box-header with-border">
             <h3 class="box-title">{{ $order->contact->name ?? '' }} · {{ @format_date($order->transaction_date) }}</h3>
             <div class="box-tools pull-right">
-                @can('purchase_order.create')
-                    <a class="btn btn-default" href="{{ action([\App\Http\Controllers\PurchaseOrderController::class, 'create']) }}?sales_order_id={{ $order->id }}"><i class="fa fa-plus"></i> Create Purchase Order</a>
-                @endcan
-                @if($order->receipt_fulfillment_enabled && (auth()->user()->can('sell.create') || auth()->user()->can('direct_sell.access')))
-                    <a class="btn btn-primary" href="{{ route('sales-order.partial-invoice', $order->id) }}"><i class="fa fa-file-invoice"></i> Create Partial Invoice</a>
+                @if($purchaseOrders->isNotEmpty())
+                    @php $primaryPurchaseOrder = $purchaseOrders->first(); @endphp
+                    <a class="btn btn-default btn-modal" href="{{ action([\App\Http\Controllers\PurchaseOrderController::class, 'show'], [$primaryPurchaseOrder->id]) }}" data-container=".view_modal"><i class="fa fa-eye"></i> Show Purchase Order</a>
+                @else
+                    @can('purchase_order.create')
+                        <a class="btn btn-default" href="{{ action([\App\Http\Controllers\PurchaseOrderController::class, 'create']) }}?sales_order_id={{ $order->id }}"><i class="fa fa-plus"></i> Create Purchase Order</a>
+                    @endcan
                 @endif
             </div>
         </div>
@@ -34,7 +36,7 @@
                 <p><strong>Source {{ !empty($order->source_quotation_id) ? 'Quotation' : 'Sale/Draft' }}:</strong> #{{ $order->source_transaction_id }}</p>
             @endif
             @if($purchaseOrders->isNotEmpty())
-                <h4>Purchase Orders</h4>
+                <h4 id="purchase-orders">Purchase Orders</h4>
                 <ul>
                     @foreach($purchaseOrders as $purchaseOrder)
                         <li><a href="{{ action([\App\Http\Controllers\PurchaseOrderController::class, 'show'], [$purchaseOrder->id]) }}" class="btn-modal" data-container=".view_modal">{{ $purchaseOrder->ref_no }}</a> — {{ ucfirst($purchaseOrder->status) }}</li>
@@ -79,7 +81,13 @@
                             <td>{{ @format_quantity($allocation->allocated_quantity) }}</td>
                             <td>{{ @format_quantity($allocation->invoiced_quantity) }}</td>
                             <td>{{ @format_quantity(max(0, $allocation->allocated_quantity - $allocation->invoiced_quantity)) }}</td>
-                            <td><a class="btn btn-xs btn-primary" href="{{ route('sales-order.partial-invoice', $order->id) }}?purchase_receipt_id={{ $allocation->purchase_receipt_id }}">Create Invoice</a></td>
+                            <td>
+                                @if((float) $allocation->allocated_quantity - (float) $allocation->invoiced_quantity > 0.00001)
+                                    <a class="btn btn-xs btn-primary" href="{{ route('sales-order.partial-invoice', $order->id) }}?purchase_receipt_id={{ $allocation->purchase_receipt_id }}">Create Invoice</a>
+                                @else
+                                    <span class="text-muted">Invoiced</span>
+                                @endif
+                            </td>
                         </tr>
                     @empty
                         <tr><td colspan="6" class="text-muted">No linked receipt allocations yet. Create a Purchase Order from this Sales Order to enable automatic allocation.</td></tr>
