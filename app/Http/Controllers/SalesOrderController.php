@@ -334,7 +334,7 @@ class SalesOrderController extends Controller
 
             SellCreatedOrModified::dispatch($invoice);
 
-            return redirect()->action([SellController::class, 'show'], [$invoice->id])->with('status', [
+            return redirect()->route('sales-order.show', [$id])->with('status', [
                 'success' => 1, 'msg' => 'Partial invoice '.$invoice->invoice_no.' created.',
             ]);
         } catch (ValidationException $e) {
