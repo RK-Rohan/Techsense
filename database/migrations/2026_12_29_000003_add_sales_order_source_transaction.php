@@ -11,10 +11,15 @@ class AddSalesOrderSourceTransaction extends Migration
         if (!Schema::hasColumn('transactions', 'source_transaction_id')) {
             Schema::table('transactions', function (Blueprint $table) {
                 $table->unsignedInteger('source_transaction_id')->nullable()->unique();
-                if (DB::getDriverName() !== 'sqlite') {
-                    $table->foreign('source_transaction_id', 'transactions_source_transaction_fk')
-                        ->references('id')->on('transactions')->restrictOnDelete();
-                }
+            });
+        }
+
+        // Add the FK as a separate, resumable step. Hosted MySQL proxies may
+        // drop long-running ALTER TABLE connections after the column exists.
+        if (DB::getDriverName() !== 'sqlite' && !$this->foreignKeyExists('transactions', 'transactions_source_transaction_fk')) {
+            Schema::table('transactions', function (Blueprint $table) {
+                $table->foreign('source_transaction_id', 'transactions_source_transaction_fk')
+                    ->references('id')->on('transactions')->restrictOnDelete();
             });
         }
     }
@@ -32,5 +37,13 @@ class AddSalesOrderSourceTransaction extends Migration
                 $table->dropColumn('source_transaction_id');
             });
         }
+    }
+
+    private function foreignKeyExists($table, $constraint)
+    {
+        return !empty(DB::select(
+            'SELECT CONSTRAINT_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = ? AND TABLE_NAME = ? AND CONSTRAINT_NAME = ?',
+            [DB::getDatabaseName(), $table, $constraint]
+        ));
     }
 }
