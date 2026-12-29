@@ -56,7 +56,7 @@
 				</div>
 			</div>
 			@if(empty($selected_purchase_order))
-			<div class="@if(!empty($selected_purchase_order)) col-sm-3 @elseif(!empty($default_purchase_status)) col-sm-4 @else col-sm-3 @endif">
+			<div class="@if(!empty($default_purchase_status)) col-sm-4 @else col-sm-3 @endif">
 				<div class="form-group">
 					{!! Form::label('ref_no', __('purchase.ref_no').':') !!}
 					@show_tooltip(__('lang_v1.leave_empty_to_autogenerate'))
@@ -66,7 +66,7 @@
 			@else
 				{!! Form::hidden('ref_no', null) !!}
 			@endif
-			<div class="@if(!empty($default_purchase_status)) col-sm-4 @else col-sm-3 @endif">
+			<div class="@if(!empty($selected_purchase_order)) col-sm-3 @elseif(!empty($default_purchase_status)) col-sm-4 @else col-sm-3 @endif">
 				<div class="form-group">
 					{!! Form::label('transaction_date', __('purchase.purchase_date') . ':*') !!}
 					<div class="input-group">
