@@ -2904,15 +2904,13 @@ $(document).on('hidden.bs.modal', '.view_modal', function (e) {
     }
 });
 $(document).on('shown.bs.modal', '.quick_add_product_modal', function (e) {
-    if (typeof tinymce !== 'undefined') {
-        tinymce.init({
-            selector: 'textarea#product_description1',
-        });
+    if (typeof initProductDescriptionEditor === 'function') {
+        initProductDescriptionEditor(this);
     }
 });
 $(document).on('hidden.bs.modal', '.quick_add_product_modal', function (e) {
-    if (typeof tinymce !== 'undefined') {
-        tinymce.remove('textarea#product_description1');
+    if (typeof destroyProductDescriptionEditor === 'function') {
+        destroyProductDescriptionEditor(this);
     }
 });
 
