@@ -1,6 +1,22 @@
 @extends('layouts.app')
 @section('title', __('lang_v1.add_purchase_order'))
 
+@section('css')
+<style>
+	#add_purchase_form .form-group { margin-bottom: 8px; }
+	#add_purchase_form .box-body { padding-top: 10px; padding-bottom: 6px; }
+	#add_purchase_form label { margin-bottom: 3px; }
+	#add_purchase_form .purchase-header-fields { display: flex; flex-wrap: wrap; align-items: flex-start; }
+	#add_purchase_form .purchase-header-fields::before,
+	#add_purchase_form .purchase-header-fields::after { display: none; }
+	#add_purchase_form .purchase-header-fields > [class*="col-"] { float: none; min-width: 0; }
+	#add_purchase_form .purchase-order-file-help { margin: 3px 0 0; font-size: 11px; line-height: 1.25; }
+	@media (max-width: 767px) {
+		#add_purchase_form .purchase-header-fields > [class*="col-"] { width: 100%; }
+	}
+</style>
+@endsection
+
 @section('content')
 
 <!-- Content Header (Page header) -->
@@ -26,7 +42,7 @@
 	@endif
 	@component('components.widget', ['class' => 'box-solid'])
 		<input type="hidden" id="is_purchase_order">
-		<div class="row">
+		<div class="row purchase-header-fields">
 			<div class="@if(!empty($default_purchase_status)) col-sm-4 @else col-sm-3 @endif">
 				<div class="form-group">
 					{!! Form::label('supplier_id', __('purchase.supplier') . ':*') !!}
@@ -125,35 +141,30 @@
 		            </div>
 		        </div>
 		    </div>
+			@if(!empty($sales_order))
+				<div class="col-sm-3">
+					<div class="form-group">
+						{!! Form::label('sales_order_reference', __('lang_v1.sales_order') . ':') !!}
+						{!! Form::text('sales_order_reference', $sales_order->invoice_no, ['class' => 'form-control', 'readonly']); !!}
+					</div>
+				</div>
+				<div class="col-sm-3">
+					<div class="form-group">
+						{!! Form::label('sales_order_customer', __('contact.customer') . ':') !!}
+						{!! Form::text('sales_order_customer', $sales_order->contact->name ?? '', ['class' => 'form-control', 'readonly']); !!}
+					</div>
+				</div>
+			@endif
 
-			<div class="col-sm-3">
-                <div class="form-group">
-                    {!! Form::label('document', __('purchase.attach_document') . ':') !!}
-                    {!! Form::file('document', ['id' => 'upload_document', 'accept' => implode(',', array_keys(config('constants.document_upload_mimes_types')))]); !!}
-                    <p class="help-block">
-                    	@lang('purchase.max_file_size', ['size' => (config('constants.document_size_limit') / 1000000)])
-                    	@includeIf('components.document_help_text')
-                    </p>
-                </div>
-            </div>
 		</div>
-	@if(!empty($sales_order))
-		<div class="row">
-			<div class="col-sm-3">
-				<div class="form-group">
-					{!! Form::label('sales_order_reference', __('lang_v1.sales_order') . ':') !!}
-					{!! Form::text('sales_order_reference', $sales_order->invoice_no, ['class' => 'form-control', 'readonly']); !!}
-				</div>
-			</div>
-			<div class="col-sm-3">
-				<div class="form-group">
-					{!! Form::label('sales_order_customer', __('contact.customer') . ':') !!}
-					{!! Form::text('sales_order_customer', $sales_order->contact->name ?? '', ['class' => 'form-control', 'readonly']); !!}
-				</div>
+	<div class="row purchase-header-fields">
+		<div class="col-sm-3">
+			<div class="form-group">
+				{!! Form::label('document', __('purchase.attach_document') . ':') !!}
+				{!! Form::file('document', ['id' => 'upload_document', 'accept' => implode(',', array_keys(config('constants.document_upload_mimes_types')))]); !!}
+				<p class="help-block purchase-order-file-help">@lang('purchase.max_file_size', ['size' => (config('constants.document_size_limit') / 1000000)]) | PDF, CSV, ZIP, DOC, DOCX, JPEG, JPG, PNG</p>
 			</div>
 		</div>
-	@endif
-	<div class="row">
 		<div class="col-sm-3">
 			<div class="form-group">
 				{!! Form::label('tracking_number', __('lang_v1.tracking_number') . ':') !!}
@@ -193,7 +204,7 @@
 			@endif
 		@endforeach
 	</div>
-	<div class="row">
+	<div class="row purchase-header-fields">
 		<div class="col-sm-6">
 			<table class="table table-condensed" id="purchase_investors_table">
 				<thead><tr><th>{{ __('lang_v1.investor_name') }}</th><th style="width:35%">Investor Amount</th><th style="width:40px"></th></tr></thead>
@@ -269,12 +280,6 @@
 									@lang( 'purchase.unit_selling_price' )
 									<small>(@lang('product.inc_of_tax'))</small>
 								</th>
-								@if(session('business.enable_lot_number'))
-									<th>@lang('lang_v1.lot_number')</th>
-								@endif
-								@if(session('business.enable_product_expiry'))
-									<th>@lang('product.mfg_date') / @lang('product.exp_date')</th>
-								@endif
 								<th><i class="fa fa-trash" aria-hidden="true"></i></th>
 							</tr>
 						</thead>
