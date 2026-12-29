@@ -86,12 +86,6 @@
 						{!! Form::text('transaction_date', @format_datetime('now'), ['class' => 'form-control', 'readonly', 'required']); !!}
 					</div>
 				</div>
-				@if(!empty($sales_order))
-					<div class="form-group">
-						{!! Form::label('sales_order_customer', __('contact.customer') . ':') !!}
-						{!! Form::text('sales_order_customer', $sales_order->contact->name ?? '', ['class' => 'form-control', 'readonly']); !!}
-					</div>
-				@endif
 			</div>
 
 			<div class="@if(!empty($default_purchase_status)) col-sm-4 @else col-sm-3 @endif">
@@ -104,6 +98,12 @@
 						{!! Form::text('delivery_date', null, ['class' => 'form-control']); !!}
 					</div>
 				</div>
+				@if(!empty($sales_order))
+					<div class="form-group">
+						{!! Form::label('sales_order_customer', __('contact.customer') . ':') !!}
+						{!! Form::text('sales_order_customer', $sales_order->contact->name ?? '', ['class' => 'form-control', 'readonly']); !!}
+					</div>
+				@endif
 			</div>
 				
 			@php $search_disable = false; @endphp
