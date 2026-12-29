@@ -169,6 +169,11 @@ class PurchaseOrderController extends Controller
                     if ((auth()->user()->can('purchase_order.view_all') || auth()->user()->can('purchase_order.view_own'))) {
                         $html .= '<li><a href="'.route('purchaseOrder.downloadPdf', [$row->id]).'" target="_blank"><i class="fas fa-print" aria-hidden="true"></i> '.__('lang_v1.download_pdf').'</a></li>';
                     }
+                    if (auth()->user()->can('purchase.create')
+                        && in_array($row->status, ['ordered', 'partial'], true)
+                        && (float) $row->po_qty_remaining > 0.00001) {
+                        $html .= '<li><a href="'.action([\App\Http\Controllers\PurchaseController::class, 'create'], ['purchase_order_id' => $row->id]).'"><i class="fas fa-truck" aria-hidden="true"></i> Receive Items</a></li>';
+                    }
                     if (auth()->user()->can('purchase_order.update')) {
                         $html .= '<li><a href="'.action([\App\Http\Controllers\PurchaseOrderController::class, 'edit'], [$row->id]).'"><i class="fas fa-edit"></i>'.__('messages.edit').'</a></li>';
                     }
