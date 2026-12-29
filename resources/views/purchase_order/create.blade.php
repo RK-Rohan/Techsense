@@ -113,22 +113,23 @@
 				</div>
 			</div>
 
-			@if(!empty($sales_order))
-				<div class="col-sm-3">
-					<div class="form-group">
-						{!! Form::label('sales_order_reference', __('lang_v1.sales_order') . ':') !!}
-						{!! Form::text('sales_order_reference', $sales_order->invoice_no, ['class' => 'form-control', 'readonly']); !!}
-					</div>
-				</div>
-				<div class="col-sm-3">
-					<div class="form-group">
-						{!! Form::label('sales_order_customer', __('contact.customer') . ':') !!}
-						{!! Form::text('sales_order_customer', $sales_order->contact->name ?? '', ['class' => 'form-control', 'readonly']); !!}
-					</div>
-				</div>
-			@endif
-
 		</div>
+	@if(!empty($sales_order))
+		<div class="row purchase-header-fields">
+			<div class="col-sm-3">
+				<div class="form-group">
+					{!! Form::label('sales_order_reference', __('lang_v1.sales_order') . ':') !!}
+					{!! Form::text('sales_order_reference', $sales_order->invoice_no, ['class' => 'form-control', 'readonly']); !!}
+				</div>
+			</div>
+			<div class="col-sm-3">
+				<div class="form-group">
+					{!! Form::label('sales_order_customer', __('contact.customer') . ':') !!}
+					{!! Form::text('sales_order_customer', $sales_order->contact->name ?? '', ['class' => 'form-control', 'readonly']); !!}
+				</div>
+			</div>
+		</div>
+	@endif
 	<div class="row purchase-header-fields">
 		<div class="col-sm-3">
 			<div class="form-group">
