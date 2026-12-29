@@ -223,6 +223,11 @@ $(document).ready(function() {
                 $(this)
                     .closest('tr')
                     .remove();
+                //Rebuild each remaining line subtotal before recalculating the
+                //form totals so removed rows cannot leave stale amounts behind.
+                $('#purchase_entry_table tbody .purchase_quantity').each(function() {
+                    $(this).trigger('change');
+                });
                 update_table_total();
                 update_grand_total();
                 update_table_sr_number();
