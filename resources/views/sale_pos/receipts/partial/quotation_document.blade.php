@@ -25,7 +25,7 @@
             <th style="width:4%;">SL.</th><th style="width:13%;">Part/Model<br>Number</th>
             <th style="width:30%;">Item Name &amp; Description</th><th style="width:11%;">Delivery<br>Time</th>
             <th style="width:6%;">Unit</th><th style="width:5%;">Qty</th>
-            <th style="width:8%;">Tax</th><th style="width:13%;">Unit Price (TK)</th><th style="width:10%;">Total<br>Price(TK)</th>
+            <th style="width:21%;">Unit Price (TK)</th><th style="width:10%;">Total<br>Price(TK)</th>
         </tr></thead>
         <tbody>
         @forelse($receipt_details->lines as $line)
@@ -42,13 +42,13 @@
                 </td>
                 <td class="quotation-center">{{ $line['delivery_time'] ?? $line['product_custom_fields'] ?? '' }}</td>
                 <td class="quotation-center">{{ $line['units'] ?? '' }}</td><td class="quotation-center">{{ $line['quantity'] }}</td>
-                <td class="quotation-right">{{ $line['line_tax_total'] ?? '0.00' }}</td><td class="quotation-right">{{ $line['unit_price_inc_tax'] }}</td><td class="quotation-right">{{ $line['line_total'] }}</td>
+                <td class="quotation-right">{{ $line['unit_price_inc_tax'] }}</td><td class="quotation-right">{{ $line['line_total'] }}</td>
             </tr>
             @foreach($line['modifiers'] ?? [] as $modifier)
-                <tr><td></td><td>{{ $modifier['sub_sku'] ?? '' }}</td><td>{{ $modifier['name'] }} {{ $modifier['variation'] ?? '' }}</td><td></td><td class="quotation-center">{{ $modifier['units'] ?? '' }}</td><td class="quotation-center">{{ $modifier['quantity'] }}</td><td class="quotation-right">0.00</td><td class="quotation-right">{{ $modifier['unit_price_inc_tax'] }}</td><td class="quotation-right">{{ $modifier['line_total'] }}</td></tr>
+                <tr><td></td><td>{{ $modifier['sub_sku'] ?? '' }}</td><td>{{ $modifier['name'] }} {{ $modifier['variation'] ?? '' }}</td><td></td><td class="quotation-center">{{ $modifier['units'] ?? '' }}</td><td class="quotation-center">{{ $modifier['quantity'] }}</td><td class="quotation-right">{{ $modifier['unit_price_inc_tax'] }}</td><td class="quotation-right">{{ $modifier['line_total'] }}</td></tr>
             @endforeach
         @empty
-            <tr><td colspan="9">&nbsp;</td></tr>
+            <tr><td colspan="8">&nbsp;</td></tr>
         @endforelse
         </tbody>
     </table>
@@ -56,7 +56,6 @@
         <td style="width:60%;"><b>Amount In Words : {{ $receipt_details->total_in_words ?? '' }} Taka Only</b></td>
         <td style="width:40%;"><table class="quotation-totals">
             <tr><th>Items Total:</th><td>{{ $receipt_details->items_subtotal }}</td></tr>
-            @if(!empty($receipt_details->item_tax_amount))<tr><th>{!! $receipt_details->item_tax_label !!}</th><td>(+) {{ $receipt_details->item_tax_amount }}</td></tr>@endif
             <tr><th>{!! $receipt_details->subtotal_label !!}</th><td>{{ $receipt_details->subtotal }}</td></tr>
             @foreach(['shipping_charges', 'packing_charge'] as $charge)
                 @if(!empty($receipt_details->$charge))<tr><th>{!! $receipt_details->{$charge . '_label'} ?? $charge !!}</th><td>(+) {{ $receipt_details->$charge }}</td></tr>@endif
@@ -64,7 +63,7 @@
             @if(!empty($receipt_details->discount))<tr><th>{!! $receipt_details->discount_label !!}</th><td>(-) {{ $receipt_details->discount }}</td></tr>@endif
             @foreach($receipt_details->additional_expenses ?? [] as $label => $amount)<tr><th>{{ $label }}:</th><td>(+) {{ $amount }}</td></tr>@endforeach
             @if(!empty($receipt_details->tax))<tr><th>{!! $receipt_details->tax_label !!}</th><td>(+) {{ $receipt_details->tax }}</td></tr>@endif
-            @if(!empty($receipt_details->round_off_amount))<tr><th>{!! $receipt_details->round_off_label !!}</th><td>{{ $receipt_details->round_off }}</td></tr>@endif
+            @if((float) $receipt_details->round_off_amount != 0.0)<tr><th>{!! $receipt_details->round_off_label !!}</th><td>{{ $receipt_details->round_off }}</td></tr>@endif
             <tr><th>{!! $receipt_details->total_label !!}</th><td>{{ $receipt_details->total }}</td></tr>
         </table></td>
     </tr></table>

@@ -409,9 +409,6 @@
 						{{$receipt_details->line_discount_label}}
 					</td>
 					<td style="background-color: #357ca5 !important; color: white !important;width: 10% !important;">
-						{{$receipt_details->line_tax_label}}
-					</td>
-					<td style="background-color: #357ca5 !important; color: white !important;width: 10% !important;">
 						{{$receipt_details->table_unit_price_label}} (@lang('product.inc_of_tax'))
 					</td>
 					<td style="background-color: #357ca5 !important; color: white !important;width: 10% !important;">
@@ -483,9 +480,6 @@
 							@if(!empty($line['line_discount_percent']))
 							 	({{$line['line_discount_percent']}}%)
 							@endif
-						</td>
-						<td class="text-right">
-							{{$line['line_tax_total']}} {{$line['tax_name']}}
 						</td>
 						<td class="text-right">
 							{{$line['unit_price_inc_tax']}}
@@ -607,7 +601,6 @@
 						</td>
 					</tr>
 				@endif
-				@include('sale_pos.receipts.partial.tax_breakdown_rows')
 				<tr >
 					<td style="width:50%">
 						{!! $receipt_details->subtotal_label !!}

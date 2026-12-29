@@ -511,7 +511,6 @@
 			@endif
 			@if(empty($receipt_details->hide_price))
                 <div class="flex-box"><p class="left text-right">Items Total:</p><p class="width-50 text-right">{{$receipt_details->items_subtotal}}</p></div>
-                @if(!empty($receipt_details->item_tax_amount))<div class="flex-box"><p class="left text-right">{!! $receipt_details->item_tax_label !!}</p><p class="width-50 text-right">(+) {{$receipt_details->item_tax_amount}}</p></div>@endif
                 <div class="flex-box">
                     <p class="left text-right sub-headings">
                     	{!! $receipt_details->subtotal_label !!}
