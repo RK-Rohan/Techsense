@@ -2177,6 +2177,147 @@ class ReportController extends Controller
     }
 
     /**
+     * Product-level report for all saved quotations.
+     */
+    public function getProductQuotationReport(Request $request)
+    {
+        if (! auth()->user()->can('purchase_n_sell_report.view')) {
+            abort(403, 'Unauthorized action.');
+        }
+        if (! auth()->user()->can('quotation.view_all') && ! auth()->user()->can('quotation.view_own')) {
+            abort(403, 'Unauthorized action.');
+        }
+
+        $business_id = $request->session()->get('user.business_id');
+        $custom_labels = json_decode(session('business.custom_labels'), true);
+        $product_custom_field1 = $custom_labels['product']['custom_field_1'] ?? '';
+        $product_custom_field2 = $custom_labels['product']['custom_field_2'] ?? '';
+
+        if ($request->ajax()) {
+            $query = TransactionSellLine::join('transactions as t', 'transaction_sell_lines.transaction_id', '=', 't.id')
+                ->join('variations as v', 'transaction_sell_lines.variation_id', '=', 'v.id')
+                ->join('product_variations as pv', 'v.product_variation_id', '=', 'pv.id')
+                ->join('contacts as c', 't.contact_id', '=', 'c.id')
+                ->join('products as p', 'pv.product_id', '=', 'p.id')
+                ->leftJoin('tax_rates', 'transaction_sell_lines.tax_id', '=', 'tax_rates.id')
+                ->leftJoin('units as u', 'p.unit_id', '=', 'u.id')
+                ->where('t.business_id', $business_id)
+                ->where('t.type', 'sell')
+                ->where('t.status', 'draft')
+                ->where('t.sub_status', 'quotation')
+                ->select(
+                    'p.name as product_name',
+                    'p.type as product_type',
+                    'p.product_custom_field1 as product_custom_field1',
+                    'p.product_custom_field2 as product_custom_field2',
+                    'pv.name as product_variation',
+                    'v.name as variation_name',
+                    'v.sub_sku',
+                    'c.name as customer',
+                    'c.supplier_business_name',
+                    'c.contact_id',
+                    't.id as transaction_id',
+                    't.invoice_no',
+                    't.transaction_date as transaction_date',
+                    'transaction_sell_lines.unit_price_before_discount as unit_price',
+                    'transaction_sell_lines.unit_price_inc_tax as unit_sale_price',
+                    'transaction_sell_lines.quantity as sell_qty',
+                    'transaction_sell_lines.line_discount_type as discount_type',
+                    'transaction_sell_lines.line_discount_amount as discount_amount',
+                    'transaction_sell_lines.item_tax',
+                    'tax_rates.name as tax',
+                    'u.short_name as unit',
+                    'transaction_sell_lines.parent_sell_line_id',
+                    DB::raw('(transaction_sell_lines.quantity * transaction_sell_lines.unit_price_inc_tax) as subtotal')
+                )
+                ->groupBy('transaction_sell_lines.id');
+
+            if ($variation_id = $request->get('variation_id')) {
+                $query->where('transaction_sell_lines.variation_id', $variation_id);
+            }
+            if ($request->filled('start_date') && $request->filled('end_date')) {
+                $query->whereBetween('t.transaction_date', [$request->get('start_date'), $request->get('end_date')]);
+            }
+
+            $permitted_locations = auth()->user()->permitted_locations();
+            if ($permitted_locations != 'all') {
+                $query->whereIn('t.location_id', $permitted_locations);
+            }
+            if ($request->filled('location_id')) {
+                $query->where('t.location_id', $request->get('location_id'));
+            }
+            if ($request->filled('customer_id')) {
+                $query->where('t.contact_id', $request->get('customer_id'));
+            }
+            if ($request->filled('customer_group_id')) {
+                $query->leftJoin('customer_groups AS CG', 'c.customer_group_id', '=', 'CG.id')
+                    ->where('CG.id', $request->get('customer_group_id'));
+            }
+            if ($request->filled('category_id')) {
+                $query->where('p.category_id', $request->get('category_id'));
+            }
+            if ($request->filled('brand_id')) {
+                $query->where('p.brand_id', $request->get('brand_id'));
+            }
+
+            if (! auth()->user()->can('quotation.view_all') && auth()->user()->can('quotation.view_own')) {
+                $query->where('t.created_by', $request->session()->get('user.id'));
+            }
+
+            return Datatables::of($query)
+                ->editColumn('product_name', function ($row) {
+                    return $row->product_type == 'variable'
+                        ? $row->product_name . ' - ' . $row->product_variation . ' - ' . $row->variation_name
+                        : $row->product_name;
+                })
+                ->editColumn('invoice_no', function ($row) {
+                    return '<a data-href="' . action([\App\Http\Controllers\SellController::class, 'show'], [$row->transaction_id])
+                        . '" href="#" data-container=".view_modal" class="btn-modal">' . $row->invoice_no . '</a>';
+                })
+                ->editColumn('transaction_date', '{{@format_datetime($transaction_date)}}')
+                ->editColumn('unit_sale_price', function ($row) {
+                    return '<span class="unit_sale_price" data-orig-value="' . $row->unit_sale_price . '">'
+                        . $this->transactionUtil->num_f($row->unit_sale_price, true) . '</span>';
+                })
+                ->editColumn('sell_qty', function ($row) {
+                    $class = is_null($row->parent_sell_line_id) ? 'sell_qty' : '';
+                    return '<span class="' . $class . '" data-orig-value="' . $row->sell_qty . '" data-unit="' . $row->unit . '">'
+                        . $this->transactionUtil->num_f($row->sell_qty, false, null, true) . '</span> ' . $row->unit;
+                })
+                ->editColumn('subtotal', function ($row) {
+                    $class = is_null($row->parent_sell_line_id) ? 'row_subtotal' : '';
+                    return '<span class="' . $class . '" data-orig-value="' . $row->subtotal . '">'
+                        . $this->transactionUtil->num_f($row->subtotal, true) . '</span>';
+                })
+                ->editColumn('unit_price', function ($row) {
+                    return '<span class="unit_price" data-orig-value="' . $row->unit_price . '">'
+                        . $this->transactionUtil->num_f($row->unit_price, true) . '</span>';
+                })
+                ->editColumn('discount_amount', '
+                    @if($discount_type == "percentage") {{@num_format($discount_amount)}} %
+                    @elseif($discount_type == "fixed") {{@num_format($discount_amount)}} @endif')
+                ->editColumn('tax', function ($row) {
+                    return $this->transactionUtil->num_f($row->item_tax, true)
+                        . '<br><span class="tax" data-orig-value="' . $row->item_tax . '" data-unit="' . $row->tax . '"><small>(' . $row->tax . ')</small></span>';
+                })
+                ->editColumn('customer', '@if(!empty($supplier_business_name)) {{$supplier_business_name}},<br>@endif {{$customer}}')
+                ->rawColumns(['invoice_no', 'unit_sale_price', 'subtotal', 'sell_qty', 'discount_amount', 'unit_price', 'tax', 'customer'])
+                ->make(true);
+        }
+
+        $business_locations = BusinessLocation::forDropdown($business_id);
+        $customers = Contact::customersDropdown($business_id);
+        $categories = Category::forDropdown($business_id, 'product');
+        $brands = Brands::forDropdown($business_id);
+        $customer_group = CustomerGroup::forDropdown($business_id, false, true);
+
+        return view('report.product_quotation_report')->with(compact(
+            'business_locations', 'customers', 'categories', 'brands', 'customer_group',
+            'product_custom_field1', 'product_custom_field2'
+        ));
+    }
+
+    /**
      * Shows product lot report
      *
      * @return \Illuminate\Http\Response

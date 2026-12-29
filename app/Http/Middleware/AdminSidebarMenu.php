@@ -663,6 +663,14 @@ class AdminSidebarMenu
                                 ['icon' => 'fa fas fa-arrow-circle-up', 'active' => request()->segment(2) == 'product-sell-report']
                             );
 
+                            if (auth()->user()->can('quotation.view_all') || auth()->user()->can('quotation.view_own')) {
+                                $sub->url(
+                                    action([\App\Http\Controllers\ReportController::class, 'getProductQuotationReport']),
+                                    __('lang_v1.product_quotation_report'),
+                                    ['icon' => 'fa fas fa-file-invoice', 'active' => request()->segment(2) == 'product-quotation-report']
+                                );
+                            }
+
                             $sub->url(
                                 action([\App\Http\Controllers\ReportController::class, 'purchasePaymentReport']),
                                 __('lang_v1.purchase_payment_report'),

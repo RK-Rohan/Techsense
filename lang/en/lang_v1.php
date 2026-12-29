@@ -164,6 +164,7 @@ return [
     'unit_perchase_price' => 'Unit Purchase Price',
     'search_product' => 'Search Product',
     'product_sell_report' => 'Product Sell Report',
+    'product_quotation_report' => 'Product Quotation Report',
     'unit_sale_price' => 'Unit Sale Price',
     'contact_id' => 'Contact ID',
     'category_code_help' => 'Category code is same as <b>HSN code</b>',
