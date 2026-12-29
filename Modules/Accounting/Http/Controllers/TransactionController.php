@@ -500,102 +500,42 @@ class TransactionController extends Controller
             abort(403, 'Unauthorized action.');
         }
 
-        if (request()->ajax()) {
-            $type = $request->get('type');
-            $id = $request->get('id');
+        abort_unless($request->ajax(), 404);
+        $type = $request->get('type');
+        $id = (int) $request->get('id');
+        $isPayment = in_array($type, ['purchase_payment', 'sell_payment'], true);
+        abort_unless($isPayment || in_array($type, ['sell', 'purchase', 'expense'], true), 422);
 
-            if ($type == 'sell') {
-                $transaction = Transaction::where('id', $id)->where('business_id', $business_id)
-                                    ->firstorFail();
-
-                //setting defaults
-                //if paid - Payment account = Sales
-                //Deposit to = Account Receivable
-                //Get all payment lines and map for each
-
-                //if not paid - Payment account = Sales
-                //Deposit to = Account Receivable
-
-                $existing_payment = AccountingAccountsTransaction::where('transaction_id', $id)
-                                        ->where('map_type', 'payment_account')
-                                        ->first();
-                $existing_deposit = AccountingAccountsTransaction::where('transaction_id', $id)
-                                        ->where('map_type', 'deposit_to')
-                                        ->first();
-                $default_payment_account = ! empty($existing_payment) ? AccountingAccount::find($existing_payment->accounting_account_id) : null;
-                $default_deposit_to = ! empty($existing_deposit) ? AccountingAccount::find($existing_deposit->accounting_account_id) : null;
-                $note = ! empty($existing_deposit) ? $existing_deposit->note  : null;
-
-                return view('accounting::transactions.map')
-                        ->with(compact('transaction', 'type', 'default_payment_account', 'default_deposit_to', 'note'));
-            } elseif (in_array($type, ['purchase_payment', 'sell_payment'])) {
-                $transaction_payment = TransactionPayment::where('id', $id)->where('business_id', $business_id)
-                                    ->firstorFail();
-
-                $existing_payment = AccountingAccountsTransaction::where('transaction_payment_id', $id)
-                                    ->where('map_type', 'payment_account')
-                                    ->first();
-                $existing_deposit = AccountingAccountsTransaction::where('transaction_payment_id', $id)
-                                    ->where('map_type', 'deposit_to')
-                                    ->first();
-                $default_payment_account = ! empty($existing_payment) ? AccountingAccount::find($existing_payment->accounting_account_id) : null;
-                $default_deposit_to = ! empty($existing_deposit) ? AccountingAccount::find($existing_deposit->accounting_account_id) : null;
-                $note = ! empty($existing_deposit) ? $existing_deposit->note  : null;
-
-                return view('accounting::transactions.map')
-                            ->with(compact('transaction_payment', 'type', 'default_payment_account', 'default_deposit_to', 'note'));
-            } elseif ($type == 'purchase') {
-                $transaction = Transaction::where('id', $id)->where('business_id', $business_id)
-                                    ->firstorFail();
-
-                //setting defaults
-                //if paid - Payment account = Sales
-                //Deposit to = Account Receivable
-                //Get all payment lines and map for each
-
-                //if not paid - Payment account = Sales
-                //Deposit to = Account Receivable
-
-                $existing_payment = AccountingAccountsTransaction::where('transaction_id', $id)
-                                        ->where('map_type', 'payment_account')
-                                        ->first();
-                $existing_deposit = AccountingAccountsTransaction::where('transaction_id', $id)
-                                        ->where('map_type', 'deposit_to')
-                                        ->first();
-                $default_payment_account = ! empty($existing_payment) ? AccountingAccount::find($existing_payment->accounting_account_id) : null;
-                $default_deposit_to = ! empty($existing_deposit) ? AccountingAccount::find($existing_deposit->accounting_account_id) : null;
-                $note = ! empty($existing_deposit) ? $existing_deposit->note  : null;
-
-                return view('accounting::transactions.map')
-                        ->with(compact('transaction', 'type', 'default_payment_account', 'default_deposit_to', 'note'));
-            } elseif ($type == 'expense') {
-                $transaction = Transaction::where('id', $id)->where('business_id', $business_id)
-                                    ->firstorFail();
-
-                //setting defaults
-                //if paid - Payment account = Sales
-                //Deposit to = Account Receivable
-                //Get all payment lines and map for each
-
-                //if not paid - Payment account = Sales
-                //Deposit to = Account Receivable
-
-                $existing_payment = AccountingAccountsTransaction::where('transaction_id', $id)
-                                        ->where('map_type', 'payment_account')
-                                        ->first();
-                $existing_deposit = AccountingAccountsTransaction::where('transaction_id', $id)
-                                        ->where('map_type', 'deposit_to')
-                                        ->first();
-                $default_payment_account = ! empty($existing_payment) ? AccountingAccount::find($existing_payment->accounting_account_id) : null;
-                $default_deposit_to = ! empty($existing_deposit) ? AccountingAccount::find($existing_deposit->accounting_account_id) : null;
-
-                $note = ! empty($existing_deposit) ? $existing_deposit->note  : null;
-
-                return view('accounting::transactions.map')
-                        ->with(compact('transaction', 'type', 'default_payment_account', 'default_deposit_to', 'note'));
-            }
-
+        if ($isPayment) {
+            $source = TransactionPayment::where('business_id', $business_id)->findOrFail($id);
+            $sourceType = 'transaction_payment';
+            $purpose = $source->is_advance ? 'advance' : 'payment';
+            $title = $source->payment_ref_no ?: 'Payment '.$source->id;
+            $date = $source->paid_on;
+        } else {
+            $source = Transaction::where('business_id', $business_id)->findOrFail($id);
+            $sourceType = 'transaction';
+            $purpose = ['sell' => 'sales_invoice', 'purchase' => 'purchase_receipt', 'expense' => 'expense'][$type];
+            $title = $source->invoice_no ?: $source->ref_no;
+            $date = $source->transaction_date;
         }
+        $journalSource = DB::table('accounting_journal_sources')->where('business_id', $business_id)
+            ->where('source_type', $sourceType)->where('source_id', $id)->where('purpose', $purpose)->first();
+        $lines = $journalSource && $journalSource->current_mapping_id
+            ? AccountingAccountsTransaction::where('acc_trans_mapping_id', $journalSource->current_mapping_id)->get()
+            : collect();
+        if ($lines->isEmpty()) {
+            $lines = AccountingAccountsTransaction::where($isPayment ? 'transaction_payment_id' : 'transaction_id', $id)
+                ->whereNull('acc_trans_mapping_id')->get();
+        }
+        $accounts = AccountingAccount::where('business_id', $business_id)->where('status', 'active')
+            ->where('is_control_ledger', false)->orderBy('gl_code')->get(['id', 'gl_code', 'name']);
+        $accountOptions = $accounts->map(function ($account) {
+            return ['id' => (int) $account->id, 'label' => $account->gl_code.' — '.$account->name];
+        })->values()->all();
+        $note = $journalSource ? DB::table('accounting_acc_trans_mappings')->where('id', $journalSource->current_mapping_id)->value('note') : null;
+
+        return view('accounting::transactions.map', compact('type', 'id', 'title', 'date', 'source', 'lines', 'accounts', 'accountOptions', 'note'));
     }
 
     public function saveMap(Request $request)
@@ -608,39 +548,48 @@ class TransactionController extends Controller
             abort(403, 'Unauthorized action.');
         }
 
-        try {
-            if (request()->ajax()) {
-                DB::beginTransaction();
-
-                $type = $request->get('type');
-                $id = $request->get('id');
-                $user_id = request()->session()->get('user.id');
-
-                $deposit_to = $request->get('deposit_to');
-                $payment_account = $request->get('payment_account');
-                $note= $request->get('description');
-
-                $this->accountingUtil->saveMap($type, $id, $user_id, $business_id, $deposit_to, $payment_account, $note);
-
-                DB::commit();
-
-                $output = ['success' => true,
-                    'msg' => __('lang_v1.updated_success'),
-                ];
+        $data = $request->validate([
+            'type' => 'required|in:sell,purchase,expense,sell_payment,purchase_payment',
+            'id' => 'required|integer|min:1',
+            'description' => 'nullable|string|max:2000',
+            'lines' => 'required|array|min:2',
+            'lines.*.accounting_account_id' => 'required|integer|min:1',
+            'lines.*.amount' => 'required|numeric|min:0.0001',
+            'lines.*.type' => 'required|in:debit,credit',
+        ]);
+        $isPayment = in_array($data['type'], ['sell_payment', 'purchase_payment'], true);
+        if ($isPayment) {
+            $source = TransactionPayment::where('business_id', $business_id)->findOrFail($data['id']);
+            if (! $source->transaction || ($data['type'] === 'sell_payment' && $source->transaction->type !== 'sell') || ($data['type'] === 'purchase_payment' && $source->transaction->type !== 'purchase')) {
+                return response()->json(['success' => false, 'msg' => 'Payment type does not match the source transaction.'], 422);
             }
-        } catch (\Exception $e) {
-            print_r($e->getMessage());
-            exit;
-            DB::rollBack();
-
-            \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());
-
-            $output = ['success' => false,
-                'msg' => __('messages.something_went_wrong'),
-            ];
+            $sourceType = 'transaction_payment';
+            $purpose = $source->is_advance ? 'advance' : 'payment';
+            $date = $source->paid_on;
+        } else {
+            $source = Transaction::where('business_id', $business_id)->findOrFail($data['id']);
+            if ($source->type !== $data['type']) {
+                return response()->json(['success' => false, 'msg' => 'Transaction type does not match the selected mapping type.'], 422);
+            }
+            $sourceType = 'transaction';
+            $purpose = ['sell' => 'sales_invoice', 'purchase' => 'purchase_receipt', 'expense' => 'expense'][$data['type']];
+            $date = $source->transaction_date;
         }
-
-        return $output;
+        foreach ($data['lines'] as $line) {
+            if (! AccountingAccount::where('business_id', $business_id)->where('id', $line['accounting_account_id'])
+                ->where('status', 'active')->where('is_control_ledger', false)->exists()) {
+                return response()->json(['success' => false, 'msg' => 'Select an active posting account from this business for every line.'], 422);
+            }
+        }
+        try {
+            (new \Modules\Accounting\Utils\BalancedJournalService())->post(
+                $business_id, $sourceType, $source->id, $purpose, $date,
+                $source->created_by ?: request()->session()->get('user.id'), $data['lines'], $data['description'] ?? null
+            );
+            return response()->json(['success' => true, 'msg' => __('lang_v1.updated_success')]);
+        } catch (\Throwable $exception) {
+            return response()->json(['success' => false, 'msg' => $exception->getMessage()], 422);
+        }
     }
 
     /**

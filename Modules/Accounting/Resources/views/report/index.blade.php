@@ -13,6 +13,19 @@
 
 <section class="content">
     <div class="row">
+        <div class="col-md-12">
+            <div class="box box-info">
+                <div class="box-header with-border">
+                    <h3 class="box-title">Transaction Mapping Review (Muse AI)</h3>
+                </div>
+                <div class="box-body">
+                    <p>Download the business transaction inventory with existing journal lines and default posting guidance. Use it to review unmapped legacy transactions and prepare mapping rules.</p>
+                    <a href="{{ route('accounting.transaction_mapping_export') }}" class="tw-dw-btn tw-dw-btn-primary tw-text-white tw-dw-btn-sm">Download CSV for Muse AI</a>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="row">
         <div class="col-md-6">
             <div class="box box-warning">
                 <div class="box-header with-border">

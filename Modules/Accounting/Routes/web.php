@@ -37,6 +37,7 @@ Route::middleware('web', 'SetSessionData', 'auth', 'language', 'timezone', 'Admi
     Route::resource('budget', \Modules\Accounting\Http\Controllers\BudgetController::class)->except(['show', 'edit', 'update', 'destroy']);
 
     Route::get('reports', [\Modules\Accounting\Http\Controllers\ReportController::class, 'index']);
+    Route::get('reports/transaction-mapping-export', [\Modules\Accounting\Http\Controllers\ReportController::class, 'transactionMappingExport'])->name('accounting.transaction_mapping_export');
     Route::get('reports/trial-balance', [\Modules\Accounting\Http\Controllers\ReportController::class, 'trialBalance'])->name('accounting.trialBalance');
     Route::get('reports/balance-sheet', [\Modules\Accounting\Http\Controllers\ReportController::class, 'balanceSheet'])->name('accounting.balanceSheet');
     Route::get('reports/account-receivable-ageing-report',
