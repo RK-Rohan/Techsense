@@ -753,6 +753,12 @@ $(document).ready(function() {
         __write_number(cp_element, unit_cost);
         cp_element.change();
     });
+
+    //Pre-rendered purchase rows (for example, receipts created from a PO)
+    //need their line totals calculated before the user edits a field.
+    $('#purchase_entry_table tbody .purchase_quantity').each(function() {
+        $(this).trigger('change');
+    });
     toggle_search();
 });
 
