@@ -100,8 +100,10 @@ class SalesOrderController extends Controller
             $lines = $lines->filter(function ($line) use ($receiptAllocations) {
                 if (!isset($receiptAllocations[$line->id])) return false;
                 $allocation = $receiptAllocations[$line->id];
-                $line->fulfillment['available'] = min($line->fulfillment['available'], max(0, (float) $allocation->allocated_quantity - (float) $allocation->invoiced_quantity));
-                return $line->fulfillment['available'] > 0;
+                $fulfillment = $line->fulfillment;
+                $fulfillment['available'] = min($fulfillment['available'], max(0, (float) $allocation->allocated_quantity - (float) $allocation->invoiced_quantity));
+                $line->fulfillment = $fulfillment;
+                return $fulfillment['available'] > 0;
             });
         }
         $invoices = Transaction::where('business_id', $businessId)->where('parent_transaction_id', $order->id)
@@ -151,8 +153,10 @@ class SalesOrderController extends Controller
             $lines = $lines->filter(function ($line) use ($receiptAllocations) {
                 if (!isset($receiptAllocations[$line->id])) return false;
                 $allocation = $receiptAllocations[$line->id];
-                $line->fulfillment['available'] = min($line->fulfillment['available'], max(0, (float) $allocation->allocated_quantity - (float) $allocation->invoiced_quantity));
-                return $line->fulfillment['available'] > 0;
+                $fulfillment = $line->fulfillment;
+                $fulfillment['available'] = min($fulfillment['available'], max(0, (float) $allocation->allocated_quantity - (float) $allocation->invoiced_quantity));
+                $line->fulfillment = $fulfillment;
+                return $fulfillment['available'] > 0;
             });
             abort_if($lines->isEmpty(), 404, 'No eligible quantity remains on this receipt.');
         }
