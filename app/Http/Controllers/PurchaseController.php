@@ -14,6 +14,7 @@ use App\PurchaseLine;
 use App\ShippingLine;
 use App\TaxRate;
 use App\Transaction;
+use App\TransactionSellLine;
 use App\User;
 use App\Utils\BusinessUtil;
 use App\Utils\ModuleUtil;
@@ -402,16 +403,26 @@ class PurchaseController extends Controller
         $selected_supplier_options = [];
         $selected_purchase_order_options = [];
         $purchase_order_location_id = null;
+        $selected_sales_order = null;
         if (request()->filled('purchase_order_id') && ! empty($common_settings['enable_purchase_order'])) {
             $selected_purchase_order = Transaction::where('business_id', $business_id)
                 ->where('type', 'purchase_order')
                 ->whereIn('status', ['ordered', 'partial'])
-                ->with(['purchase_lines', 'purchase_lines.variations', 'purchase_lines.product', 'purchase_lines.product.unit', 'purchase_lines.variations.product_variation'])
+                ->with(['contact', 'purchase_lines', 'purchase_lines.variations', 'purchase_lines.product', 'purchase_lines.product.unit', 'purchase_lines.variations.product_variation'])
                 ->findOrFail(request()->input('purchase_order_id'));
 
             $selected_supplier_options = Contact::suppliersDropdown($business_id, false)->only([$selected_purchase_order->contact_id]);
             $selected_purchase_order_options = [$selected_purchase_order->id => $selected_purchase_order->ref_no];
             $purchase_order_location_id = $selected_purchase_order->location_id;
+            $sales_order_line_id = PurchaseLine::where('transaction_id', $selected_purchase_order->id)
+                ->whereNotNull('sales_order_line_id')
+                ->value('sales_order_line_id');
+            if ($sales_order_line_id) {
+                $sales_order_line = TransactionSellLine::with('transaction.contact')->find($sales_order_line_id);
+                if ($sales_order_line && $sales_order_line->transaction && $sales_order_line->transaction->type === 'sales_order') {
+                    $selected_sales_order = $sales_order_line->transaction;
+                }
+            }
             $sub_units_array = [];
             foreach ($selected_purchase_order->purchase_lines as $purchase_order_line) {
                 $sub_units_array[$purchase_order_line->id] = $this->productUtil->getSubUnits(
@@ -427,7 +438,7 @@ class PurchaseController extends Controller
         }
 
         return view('purchase.create')
-            ->with(compact('taxes', 'orderStatuses', 'business_locations', 'currency_details', 'default_purchase_status', 'customer_groups', 'types', 'shortcuts', 'payment_line', 'payment_types', 'accounts', 'bl_attributes', 'common_settings', 'quotations', 'shipping_statuses', 'shipping_lines', 'shipping_allocations', 'investors', 'selected_purchase_order', 'purchase_order_lines_html', 'selected_supplier_options', 'selected_purchase_order_options', 'purchase_order_location_id'));
+            ->with(compact('taxes', 'orderStatuses', 'business_locations', 'currency_details', 'default_purchase_status', 'customer_groups', 'types', 'shortcuts', 'payment_line', 'payment_types', 'accounts', 'bl_attributes', 'common_settings', 'quotations', 'shipping_statuses', 'shipping_lines', 'shipping_allocations', 'investors', 'selected_purchase_order', 'selected_sales_order', 'purchase_order_lines_html', 'selected_supplier_options', 'selected_purchase_order_options', 'purchase_order_location_id'));
     }
 
     /**

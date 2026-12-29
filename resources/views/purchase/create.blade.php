@@ -50,11 +50,12 @@
 					</div>
 					<div id="shipping_allocation_rows" class="row" style="margin-top:8px"></div>
 				</div>
-				<div id="supplier_address_wrapper" class="hide">
+				<div id="supplier_address_wrapper" class="{{ !empty($selected_purchase_order) ? '' : 'hide' }}">
 					<strong>@lang('business.address'):</strong>
-					<div id="supplier_address_div"></div>
+					<div id="supplier_address_div">{!! $selected_purchase_order->contact->contact_address ?? '' !!}</div>
 				</div>
 			</div>
+			@if(empty($selected_purchase_order))
 			<div class="@if(!empty($default_purchase_status)) col-sm-4 @else col-sm-3 @endif">
 				<div class="form-group">
 					{!! Form::label('ref_no', __('purchase.ref_no').':') !!}
@@ -62,6 +63,9 @@
 					{!! Form::text('ref_no', null, ['class' => 'form-control']); !!}
 				</div>
 			</div>
+			@else
+				{!! Form::hidden('ref_no', null) !!}
+			@endif
 			<div class="@if(!empty($default_purchase_status)) col-sm-4 @else col-sm-3 @endif">
 				<div class="form-group">
 					{!! Form::label('transaction_date', __('purchase.purchase_date') . ':*') !!}
@@ -89,6 +93,9 @@
 				$search_disable = true;
 				@endphp
 			@endif
+			@if(!empty($selected_purchase_order))
+				{!! Form::hidden('location_id', $purchase_order_location_id) !!}
+			@else
 			<div class="col-sm-3">
 				<div class="form-group">
 					{!! Form::label('location_id', __('purchase.business_location').':*') !!}
@@ -96,6 +103,7 @@
 					{!! Form::select('location_id', $business_locations, $purchase_order_location_id ?? $default_location, ['class' => 'form-control select2', 'placeholder' => __('messages.please_select'), 'required'], $bl_attributes); !!}
 				</div>
 			</div>
+			@endif
 
 			<!-- Currency Exchange Rate -->
 			<div class="col-sm-3 @if(!$currency_details->purchase_in_diff_currency) hide @endif">
@@ -119,17 +127,18 @@
 		            <div class="multi-input">
 		              {!! Form::label('pay_term_number', __('contact.pay_term') . ':') !!} @show_tooltip(__('tooltip.pay_term'))
 		              <br/>
-		              {!! Form::number('pay_term_number', null, ['class' => 'form-control width-40 pull-left', 'placeholder' => __('contact.pay_term')]); !!}
+		              {!! Form::number('pay_term_number', $selected_purchase_order->pay_term_number ?? null, ['class' => 'form-control width-40 pull-left', 'placeholder' => __('contact.pay_term')]); !!}
 
 		              {!! Form::select('pay_term_type', 
 		              	['months' => __('lang_v1.months'), 
 		              		'days' => __('lang_v1.days')], 
-		              		null, 
+	               $selected_purchase_order->pay_term_type ?? null,
 		              	['class' => 'form-control width-60 pull-left','placeholder' => __('messages.please_select'), 'id' => 'pay_term_type']); !!}
 		            </div>
 		        </div>
 		    </div>
 
+			@if(empty($selected_purchase_order))
 			<div class="col-sm-3">
                 <div class="form-group">
                     {!! Form::label('document', __('purchase.attach_document') . ':') !!}
@@ -140,32 +149,50 @@
                     </p>
                 </div>
             </div>
+			@endif
 		</div>
 		<div class="row purchase-header-fields">
 			<div class="col-sm-3">
 				<div class="form-group">
-					{!! Form::label('quotation_id', __('sale.draft') . ':') !!}
-					@show_tooltip(__('lang_v1.quotation_purchase_help'))
-					{!! Form::select('quotation_id', $quotations, null, ['class' => 'form-control select2', 'placeholder' => __('messages.please_select'), 'id' => 'quotation_id']); !!}
+					@if(!empty($selected_purchase_order))
+						{!! Form::label('linked_sales_order', __('lang_v1.sales_order') . ':') !!}
+						{!! Form::text('linked_sales_order', $selected_sales_order->invoice_no ?? $selected_purchase_order->ref_no, ['class' => 'form-control', 'readonly']); !!}
+					@else
+						{!! Form::label('quotation_id', __('sale.draft') . ':') !!}
+						@show_tooltip(__('lang_v1.quotation_purchase_help'))
+						{!! Form::select('quotation_id', $quotations, null, ['class' => 'form-control select2', 'placeholder' => __('messages.please_select'), 'id' => 'quotation_id']); !!}
+					@endif
 				</div>
 			</div>
+			@if(!empty($selected_purchase_order) && !empty($selected_sales_order))
+				<div class="col-sm-3">
+					<div class="form-group">
+						{!! Form::label('linked_sales_order_customer', __('contact.customer') . ':') !!}
+						{!! Form::text('linked_sales_order_customer', $selected_sales_order->contact->name ?? '', ['class' => 'form-control', 'readonly']); !!}
+					</div>
+				</div>
+			@endif
 			<div class="col-sm-3">
 				<div class="form-group">
 					{!! Form::label('tracking_number', __('lang_v1.tracking_number') . ':') !!}
-					{!! Form::text('tracking_number', null, ['class' => 'form-control', 'placeholder' => __('lang_v1.tracking_number')]); !!}
+					{!! Form::text('tracking_number', $selected_purchase_order->tracking_number ?? null, ['class' => 'form-control', 'placeholder' => __('lang_v1.tracking_number')]); !!}
 				</div>
 			</div>
+			@if(empty($selected_purchase_order))
 			<div class="col-sm-3">
 				<div class="form-group">
 					{!! Form::label('shipping_status', __('lang_v1.shipping_status') . ':') !!}
 					{!! Form::select('shipping_status', $shipping_statuses, null, ['class' => 'form-control select2', 'placeholder' => __('messages.please_select')]); !!}
 				</div>
 			</div>
+			@else
+				{!! Form::hidden('shipping_status', 'ordered') !!}
+			@endif
 			<div class="col-sm-3">
 				<div class="form-group">
 					{!! Form::label('shipping_line_id', __('lang_v1.shipping_line') . ':') !!}
 					<div class="input-group">
-						{!! Form::select('shipping_line_ids[]', $shipping_lines, null, ['class' => 'form-control select2', 'multiple' => true, 'id' => 'shipping_line_id', 'style' => 'width:100%']); !!}
+						{!! Form::select('shipping_line_ids[]', $shipping_lines, !empty($selected_purchase_order) ? (($selected_purchase_order->shipping_line_ids ?? []) ?: (!empty($selected_purchase_order->shipping_line_id) ? [$selected_purchase_order->shipping_line_id] : [])) : [], ['class' => 'form-control select2', 'multiple' => true, 'id' => 'shipping_line_id', 'style' => 'width:100%']); !!}
 						<span class="input-group-btn">
 							<button type="button" class="btn btn-default bg-white btn-flat" id="add_shipping_line" title="@lang('lang_v1.add_shipping_line')"><i class="fa fa-plus-circle text-primary fa-lg"></i></button>
 						</span>
@@ -189,7 +216,9 @@
 
 		    $is_custom_field_4_required = !empty($custom_labels['purchase']['is_custom_field_4_required']) && $custom_labels['purchase']['is_custom_field_4_required'] == 1 ? true : false;
 		@endphp
-		@if(!empty($custom_field_1_label))
+		@if(!empty($custom_field_1_label) && !empty($selected_purchase_order) && stripos($custom_field_1_label, 'sales invoice') !== false)
+			{!! Form::hidden('custom_field_1', $selected_purchase_order->custom_field_1 ?? null) !!}
+		@elseif(!empty($custom_field_1_label))
 			@php
 				$label_1 = $custom_field_1_label . ':';
 				if($is_custom_field_1_required) {
@@ -200,11 +229,13 @@
 			<div class="col-sm-3">
 		        <div class="form-group">
 		            {!! Form::label('custom_field_1', $label_1 ) !!}
-		            {!! Form::text('custom_field_1', null, ['class' => 'form-control','placeholder' => $custom_field_1_label, 'required' => $is_custom_field_1_required]); !!}
+	            {!! Form::text('custom_field_1', $selected_purchase_order->custom_field_1 ?? null, ['class' => 'form-control','placeholder' => $custom_field_1_label, 'required' => $is_custom_field_1_required]); !!}
 		        </div>
 		    </div>
 		@endif
-		@if(!empty($custom_field_2_label))
+		@if(!empty($custom_field_2_label) && !empty($selected_purchase_order) && stripos($custom_field_2_label, 'sales invoice') !== false)
+			{!! Form::hidden('custom_field_2', $selected_purchase_order->custom_field_2 ?? null) !!}
+		@elseif(!empty($custom_field_2_label))
 			@php
 				$label_2 = $custom_field_2_label . ':';
 				if($is_custom_field_2_required) {
@@ -215,11 +246,13 @@
 			<div class="col-sm-3">
 		        <div class="form-group">
 		            {!! Form::label('custom_field_2', $label_2 ) !!}
-		            {!! Form::text('custom_field_2', null, ['class' => 'form-control','placeholder' => $custom_field_2_label, 'required' => $is_custom_field_2_required]); !!}
+	            {!! Form::text('custom_field_2', $selected_purchase_order->custom_field_2 ?? null, ['class' => 'form-control','placeholder' => $custom_field_2_label, 'required' => $is_custom_field_2_required]); !!}
 		        </div>
 		    </div>
 		@endif
-		@if(!empty($custom_field_3_label))
+		@if(!empty($custom_field_3_label) && !empty($selected_purchase_order) && stripos($custom_field_3_label, 'sales invoice') !== false)
+			{!! Form::hidden('custom_field_3', $selected_purchase_order->custom_field_3 ?? null) !!}
+		@elseif(!empty($custom_field_3_label))
 			@php
 				$label_3 = $custom_field_3_label . ':';
 				if($is_custom_field_3_required) {
@@ -230,11 +263,13 @@
 			<div class="col-sm-3">
 		        <div class="form-group">
 		            {!! Form::label('custom_field_3', $label_3 ) !!}
-		            {!! Form::text('custom_field_3', null, ['class' => 'form-control','placeholder' => $custom_field_3_label, 'required' => $is_custom_field_3_required]); !!}
+	            {!! Form::text('custom_field_3', $selected_purchase_order->custom_field_3 ?? null, ['class' => 'form-control','placeholder' => $custom_field_3_label, 'required' => $is_custom_field_3_required]); !!}
 		        </div>
 		    </div>
 		@endif
-		@if(!empty($custom_field_4_label))
+		@if(!empty($custom_field_4_label) && !empty($selected_purchase_order) && stripos($custom_field_4_label, 'sales invoice') !== false)
+			{!! Form::hidden('custom_field_4', $selected_purchase_order->custom_field_4 ?? null) !!}
+		@elseif(!empty($custom_field_4_label))
 			@php
 				$label_4 = $custom_field_4_label . ':';
 				if($is_custom_field_4_required) {
@@ -245,7 +280,7 @@
 			<div class="col-sm-3">
 		        <div class="form-group">
 		            {!! Form::label('custom_field_4', $label_4 ) !!}
-		            {!! Form::text('custom_field_4', null, ['class' => 'form-control','placeholder' => $custom_field_4_label, 'required' => $is_custom_field_4_required]); !!}
+	            {!! Form::text('custom_field_4', $selected_purchase_order->custom_field_4 ?? null, ['class' => 'form-control','placeholder' => $custom_field_4_label, 'required' => $is_custom_field_4_required]); !!}
 		        </div>
 		    </div>
 		@endif
@@ -280,7 +315,7 @@
 			<div class="col-sm-6">
 				<div class="form-group">
 					{!! Form::label('supplier_note', __('lang_v1.supplier_note') . ':') !!}
-					{!! Form::textarea('supplier_note', null, ['class' => 'form-control', 'rows' => 3, 'placeholder' => __('lang_v1.supplier_note')]); !!}
+					{!! Form::textarea('supplier_note', $selected_purchase_order->supplier_note ?? $selected_purchase_order->additional_notes ?? null, ['class' => 'form-control', 'rows' => 3, 'placeholder' => __('lang_v1.supplier_note')]); !!}
 				</div>
 			</div>
 		</div>
@@ -458,7 +493,7 @@
 		<div class="col-md-4">
 			<div class="form-group">
 			{!! Form::label('shipping_details', __( 'purchase.shipping_details' ) . ':') !!}
-			{!! Form::text('shipping_details', null, ['class' => 'form-control']); !!}
+			{!! Form::text('shipping_details', $selected_purchase_order->shipping_details ?? null, ['class' => 'form-control']); !!}
 			</div>
 		</div>
 		<div class="col-md-4 col-md-offset-4">
