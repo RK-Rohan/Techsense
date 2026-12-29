@@ -80,7 +80,6 @@
                             <strong>@lang('lang_v1.shipping_address'),</strong><br>
                             Delivery To: {!! $receipt_details->delivered_to !!}</br>
                             @if(!empty($receipt_details->delivery_number))Delivery Number: {!! $receipt_details->delivery_number !!}</br>@endif
-                            Mobile: {!! $receipt_details->customer_mobile !!} <br>
                             Address: {!! $receipt_details->shipping_address !!}</br>
                             Delivery Type: {!! $receipt_details->shipping_status !!}
                             @if(!empty($receipt_details->shipping_custom_field_1_label))
