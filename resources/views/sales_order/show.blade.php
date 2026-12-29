@@ -25,8 +25,10 @@
                 <div class="col-sm-3"><strong>Paid</strong><br>@format_currency($invoicePaid)</div>
                 <div class="col-sm-3"><strong>Invoice Due</strong><br>@format_currency($invoiceDue)</div>
             </div>
-            @php($orderedUnits = (float) $lines->sum('quantity'))
-            @php($invoicedUnits = (float) $lines->sum('fulfillment.invoiced'))
+            @php
+                $orderedUnits = (float) $lines->sum('quantity');
+                $invoicedUnits = (float) $lines->sum('fulfillment.invoiced');
+            @endphp
             <div class="progress" style="margin-top:15px"><div class="progress-bar" role="progressbar" style="width: {{ $orderedUnits > 0 ? min(100, $invoicedUnits / $orderedUnits * 100) : 0 }}%">{{ $orderedUnits > 0 ? round($invoicedUnits / $orderedUnits * 100) : 0 }}% invoiced</div></div>
             @if(!empty($order->source_transaction_id))
                 <p><strong>Source {{ !empty($order->source_quotation_id) ? 'Quotation' : 'Sale/Draft' }}:</strong> #{{ $order->source_transaction_id }}</p>
