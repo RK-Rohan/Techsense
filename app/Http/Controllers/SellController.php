@@ -1286,9 +1286,16 @@ class SellController extends Controller
         //Added check because $users is of no use if enable_contact_assign if false
         $users = config('constants.enable_contact_assign') ? User::forDropdown($business_id, false, false, false, true) : [];
 
+        $item_tax_rate_selection = $transaction->item_tax_rate_id;
+        if (empty($item_tax_rate_selection) && collect($sell_details)->contains(function ($line) {
+            return (float) ($line->item_tax ?? 0) > 0;
+        })) {
+            $item_tax_rate_selection = 'existing';
+        }
+
 
         return view('sell.edit')
-            ->with(compact('termsConditions','location_id', 'tcTransactions', 'business_details', 'taxes', 'sell_details', 'transaction', 'commission_agent', 'types', 'customer_groups', 'pos_settings', 'waiters', 'invoice_schemes', 'default_invoice_schemes', 'redeem_details', 'edit_discount', 'edit_price', 'shipping_statuses', 'warranties', 'statuses', 'sales_orders', 'payment_types', 'accounts', 'payment_lines', 'change_return', 'is_order_request_enabled', 'customer_due', 'users'));
+            ->with(compact('termsConditions','location_id', 'tcTransactions', 'business_details', 'taxes', 'sell_details', 'transaction', 'commission_agent', 'types', 'customer_groups', 'pos_settings', 'waiters', 'invoice_schemes', 'default_invoice_schemes', 'redeem_details', 'edit_discount', 'edit_price', 'shipping_statuses', 'warranties', 'statuses', 'sales_orders', 'payment_types', 'accounts', 'payment_lines', 'change_return', 'is_order_request_enabled', 'customer_due', 'users', 'item_tax_rate_selection'));
     }
 
     /**
