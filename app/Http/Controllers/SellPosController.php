@@ -330,6 +330,7 @@ class SellPosController extends Controller
 
         try {
             $input = $request->except('_token');
+            $input['delivery_number'] = $request->input('delivery_number', $request->input('delivery_number_modal'));
 
             $input['is_quotation'] = 0;
             //status is send as quotation from Add sales screen.
@@ -1205,6 +1206,8 @@ class SellPosController extends Controller
 
         try {
             $input = $request->except('_token');
+
+            $input['delivery_number'] = $request->input('delivery_number', $request->input('delivery_number_modal'));
 
             //status is send as quotation from edit sales screen.
             $input['is_quotation'] = 0;

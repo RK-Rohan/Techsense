@@ -384,7 +384,7 @@ class TransactionUtil extends Util
             'shipping_address' => isset($input['shipping_address']) ? $input['shipping_address'] : null,
             'shipping_status' => isset($input['shipping_status']) ? $input['shipping_status'] : null,
             'delivered_to' => isset($input['delivered_to']) ? $input['delivered_to'] : null,
-            'delivery_number' => $input['delivery_number'] ?? null,
+            'delivery_number' => $input['delivery_number'] ?? $transaction->delivery_number,
             'delivery_person' => isset($input['delivery_person']) ? $input['delivery_person'] : null,
             'shipping_custom_field_1' => !empty($input['shipping_custom_field_1']) ? $input['shipping_custom_field_1'] : null,
             'shipping_custom_field_2' => !empty($input['shipping_custom_field_2']) ? $input['shipping_custom_field_2'] : null,

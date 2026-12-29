@@ -10,12 +10,6 @@
 				<div class="row">
 					<div class="col-md-6">
 				        <div class="form-group">
-				            {!! Form::label('delivery_number_modal', 'Delivery Number:') !!}
-				            {!! Form::text('delivery_number_modal', $transaction->delivery_number, ['class' => 'form-control', 'placeholder' => 'Delivery Number']); !!}
-				        </div>
-				    </div>
-					<div class="col-md-6">
-				        <div class="form-group">
 				            {!! Form::label('shipping_details_modal', __('sale.shipping_details') . ':*' ) !!}
 				            {!! Form::textarea('shipping_details_modal', !empty($transaction->shipping_details) ? $transaction->shipping_details : '', ['class' => 'form-control','placeholder' => __('sale.shipping_details'), 'required' ,'rows' => '4']); !!}
 				        </div>
