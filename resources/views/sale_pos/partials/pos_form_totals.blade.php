@@ -75,6 +75,7 @@
 						<input type="hidden" name="shipping_status" id="shipping_status" value="@if(empty($edit)){{''}}@else{{$transaction->shipping_status}}@endif">
 
 						<input type="hidden" name="delivered_to" id="delivered_to" value="@if(empty($edit)){{''}}@else{{$transaction->delivered_to}}@endif">
+					<input type="hidden" name="delivery_number" id="delivery_number" value="@if(empty($edit)){{''}}@else{{$transaction->delivery_number}}@endif">
 
 						<input type="hidden" name="delivery_person" id="delivery_person" value="@if(empty($edit)){{''}}@else{{$transaction->delivery_person}}@endif">
 

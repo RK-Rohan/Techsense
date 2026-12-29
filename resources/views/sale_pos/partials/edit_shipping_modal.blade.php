@@ -10,6 +10,12 @@
 				<div class="row">
 					<div class="col-md-6">
 				        <div class="form-group">
+				            {!! Form::label('delivery_number_modal', 'Delivery Number:') !!}
+				            {!! Form::text('delivery_number_modal', $transaction->delivery_number, ['class' => 'form-control', 'placeholder' => 'Delivery Number']); !!}
+				        </div>
+				    </div>
+					<div class="col-md-6">
+				        <div class="form-group">
 				            {!! Form::label('shipping_details_modal', __('sale.shipping_details') . ':*' ) !!}
 				            {!! Form::textarea('shipping_details_modal', !empty($transaction->shipping_details) ? $transaction->shipping_details : '', ['class' => 'form-control','placeholder' => __('sale.shipping_details'), 'required' ,'rows' => '4']); !!}
 				        </div>
@@ -47,6 +53,12 @@
 				            {!! Form::text('delivered_to_modal', !empty($transaction->delivered_to) ? $transaction->delivered_to : null, ['class' => 'form-control','placeholder' => __('lang_v1.delivered_to')]); !!}
 				        </div>
 				    </div>
+		    <div class="col-md-6">
+		        <div class="form-group">
+		            {!! Form::label('delivery_number_modal', 'Delivery Number:') !!}
+		            {!! Form::text('delivery_number_modal', $transaction->delivery_number, ['class' => 'form-control', 'placeholder' => 'Delivery Number']); !!}
+		        </div>
+		    </div>
 					<div class="col-md-6">
 				        <div class="form-group">
 				            {!! Form::label('delivery_person_modal', __('lang_v1.delivery_person') . ':' ) !!} <br>

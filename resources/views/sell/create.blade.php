@@ -715,6 +715,12 @@ $title = __('lang_v1.sales_order');
 			</div>
 			<div class="col-md-4">
 				<div class="form-group">
+					{!! Form::label('delivery_number', 'Delivery Number:') !!}
+					{!! Form::text('delivery_number', null, ['class' => 'form-control', 'placeholder' => 'Delivery Number']); !!}
+				</div>
+			</div>
+			<div class="col-md-4">
+				<div class="form-group">
 					{!! Form::label('delivery_person', __('lang_v1.delivery_person') . ':' ) !!}
 					{!! Form::select('delivery_person', $users, null, ['class' => 'form-control select2','placeholder' => __('messages.please_select')]); !!}
 				</div>

@@ -1726,8 +1726,9 @@ class SellController extends Controller
         try {
             $input = $request->only([
                 'shipping_details', 'shipping_address',
-                'shipping_status', 'delivered_to', 'delivery_person', 'shipping_custom_field_1', 'shipping_custom_field_2', 'shipping_custom_field_3', 'shipping_custom_field_4', 'shipping_custom_field_5',
+                'shipping_status', 'delivered_to', 'delivery_number', 'delivery_person', 'shipping_custom_field_1', 'shipping_custom_field_2', 'shipping_custom_field_3', 'shipping_custom_field_4', 'shipping_custom_field_5',
             ]);
+            $input['delivery_number'] = $request->input('delivery_number', $request->input('delivery_number_modal'));
 
 
             $business_id = $request->session()->get('user.business_id');

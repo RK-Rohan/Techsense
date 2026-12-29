@@ -35,8 +35,14 @@
 			        </div>
 			    </div>
 				<div class="col-md-4">
-			        <div class="form-group">
-						{!! Form::label('delivery_person', __('lang_v1.delivery_person') . ':' ) !!}
+				<div class="form-group">
+					{!! Form::label('delivery_number', 'Delivery Number:') !!}
+					{!! Form::text('delivery_number', $transaction->delivery_number, ['class' => 'form-control', 'placeholder' => 'Delivery Number']); !!}
+				</div>
+			</div>
+			<div class="col-md-4">
+				<div class="form-group">
+					{!! Form::label('delivery_person', __('lang_v1.delivery_person') . ':' ) !!}
 						{!! Form::select('delivery_person',$users, !empty($transaction->delivery_person) ? $transaction->delivery_person : null, ['class' => 'form-control select2','placeholder' => __('messages.please_select')]); !!}
 			        </div>
 			    </div>

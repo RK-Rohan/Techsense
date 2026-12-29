@@ -121,6 +121,7 @@ class TransactionUtil extends Util
             'shipping_address' => isset($input['shipping_address']) ? $input['shipping_address'] : null,
             'shipping_status' => isset($input['shipping_status']) ? $input['shipping_status'] : null,
             'delivered_to' => isset($input['delivered_to']) ? $input['delivered_to'] : null,
+            'delivery_number' => $input['delivery_number'] ?? null,
             'delivery_date' => $delivery_date,
             'delivery_person' => isset($input['delivery_person']) ? $input['delivery_person'] : null,
             'shipping_charges' => isset($input['shipping_charges']) ? $uf_data ? $this->num_uf($input['shipping_charges']) : $input['shipping_charges'] : 0,
@@ -225,6 +226,7 @@ class TransactionUtil extends Util
             'shipping_address' => isset($input['shipping_address']) ? $input['shipping_address'] : null,
             'shipping_status' => isset($input['shipping_status']) ? $input['shipping_status'] : null,
             'delivered_to' => isset($input['delivered_to']) ? $input['delivered_to'] : null,
+            'delivery_number' => $input['delivery_number'] ?? null,
             'delivery_person' => isset($input['delivery_person']) ? $input['delivery_person'] : null,
             'shipping_charges' => isset($input['shipping_charges']) ? $uf_data ? $this->num_uf($input['shipping_charges']) : $input['shipping_charges'] : 0,
             'shipping_custom_field_1' => !empty($input['shipping_custom_field_1']) ? $input['shipping_custom_field_1'] : null,
@@ -382,6 +384,7 @@ class TransactionUtil extends Util
             'shipping_address' => isset($input['shipping_address']) ? $input['shipping_address'] : null,
             'shipping_status' => isset($input['shipping_status']) ? $input['shipping_status'] : null,
             'delivered_to' => isset($input['delivered_to']) ? $input['delivered_to'] : null,
+            'delivery_number' => $input['delivery_number'] ?? null,
             'delivery_person' => isset($input['delivery_person']) ? $input['delivery_person'] : null,
             'shipping_custom_field_1' => !empty($input['shipping_custom_field_1']) ? $input['shipping_custom_field_1'] : null,
             'shipping_custom_field_2' => !empty($input['shipping_custom_field_2']) ? $input['shipping_custom_field_2'] : null,
@@ -1448,6 +1451,7 @@ class TransactionUtil extends Util
         $output['shipping_address'] = !empty($transaction->shipping_address()) ? $transaction->shipping_address() : $transaction->shipping_address;
         $output['shipping_status'] = $transaction->shipping_status;
         $output['delivered_to'] = $transaction->delivered_to;
+        $output['delivery_number'] = $transaction->delivery_number;
 
         //Heading & invoice label, when quotation use the quotation heading.
         if ($transaction_type == 'sell_return') {
@@ -1703,6 +1707,7 @@ class TransactionUtil extends Util
         //Shipping details
         $output['shipping_details'] = $transaction->shipping_details;
         $output['delivered_to'] = $transaction->delivered_to;
+        $output['delivery_number'] = $transaction->delivery_number;
         $output['shipping_details_label'] = trans('sale.shipping_details');
         $output['packing_charge_label'] = trans('lang_v1.packing_charge');
         $output['packing_charge'] = ($transaction->packing_charge != 0) ? $this->num_f($transaction->packing_charge, $show_currency, $business_details) : 0;

@@ -897,6 +897,7 @@ $(document).ready(function () {
         $('input#shipping_address').val($('#shipping_address_modal').val());
         $('input#shipping_status').val($('#shipping_status_modal').val());
         $('input#delivered_to').val($('#delivered_to_modal').val());
+        $('input#delivery_number').val($('#delivery_number_modal').val());
 
         //Update shipping charges
         __write_number(
