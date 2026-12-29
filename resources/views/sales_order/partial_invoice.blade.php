@@ -18,7 +18,12 @@
                     @php $available_quantity = (float) $line->fulfillment['available']; @endphp
                     <tr>
                         <td><input type="checkbox" checked class="invoice-line-toggle"></td>
-                        <td>{{ $line->product->name ?? '' }} {{ $line->variations->name ?? '' }}</td>
+                        <td>
+                            {{ $line->product->name ?? '' }}
+                            @if(($line->product->type ?? null) === 'variable')
+                                {{ $line->variations->name ?? '' }}
+                            @endif
+                        </td>
                         <td class="available-qty">{{ number_format($available_quantity, session('business.quantity_precision', 2), session('currency')['decimal_separator'], session('currency')['thousand_separator']) }}</td>
                         <td><input class="form-control input_number invoice-qty" type="number" min="0" max="{{ $line->fulfillment['available'] }}" step="0.0001" name="quantities[{{ $line->id }}]" value="{{ $line->fulfillment['available'] }}"></td>
                         <td>@format_currency($line->unit_price_inc_tax)</td>
