@@ -22,7 +22,7 @@
 	{!! Form::open(['url' => action([\App\Http\Controllers\PurchaseOrderController::class, 'store']), 'method' => 'post', 'id' => 'add_purchase_form', 'files' => true ]) !!}
 	@if(!empty($sales_order))
 		<input type="hidden" name="sales_order_id" value="{{ $sales_order->id }}">
-		<div class="alert alert-info">Creating procurement for Sales Order <strong>{{ $sales_order->invoice_no }}</strong>. Matching product lines will be linked for receipt eligibility.</div>
+		<div class="alert alert-info">Creating procurement for Sales Order <strong>{{ $sales_order->invoice_no }}</strong>. Remaining product quantities have been added below and matching lines will be linked for receipt eligibility.</div>
 	@endif
 	@component('components.widget', ['class' => 'box-solid'])
 		<input type="hidden" id="is_purchase_order">
@@ -529,6 +529,44 @@
 
 			if($('#location_id').length){
 				$('#location_id').change();
+			}
+
+			var salesOrderPurchaseItems = @json($sales_order_purchase_items ?? []);
+			function addSalesOrderPurchaseItem(index) {
+				if (index >= salesOrderPurchaseItems.length) {
+					return;
+				}
+
+				var item = salesOrderPurchaseItems[index];
+				var rowCount = parseInt($('#row_count').val(), 10) || 0;
+				$.ajax({
+					method: 'POST',
+					url: '/purchases/get_purchase_entry_row',
+					dataType: 'html',
+					data: {
+						product_id: item.product_id,
+						variation_id: item.variation_id,
+						location_id: $('#location_id').val(),
+						supplier_id: $('#supplier_id').val(),
+						row_count: rowCount,
+						is_purchase_order: true
+					},
+					success: function (html) {
+						append_purchase_lines(html, rowCount);
+						var row = $('#purchase_entry_table tbody tr').last();
+						__write_number(row.find('.purchase_quantity'), item.quantity);
+						row.find('.purchase_quantity').trigger('change');
+						update_table_sr_number();
+						addSalesOrderPurchaseItem(index + 1);
+					},
+					error: function () {
+						 toastr.error(LANG.something_went_wrong);
+					}
+				});
+			}
+
+			if (salesOrderPurchaseItems.length) {
+				addSalesOrderPurchaseItem(0);
 			}
     	});
 	</script>

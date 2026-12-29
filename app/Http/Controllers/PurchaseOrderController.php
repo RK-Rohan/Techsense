@@ -283,13 +283,27 @@ class PurchaseOrderController extends Controller
 
         $common_settings = ! empty(session('business.common_settings')) ? session('business.common_settings') : [];
         $sales_order = null;
+        $sales_order_purchase_items = [];
         if (request()->filled('sales_order_id')) {
             $sales_order = Transaction::where('business_id', $business_id)->where('type', 'sales_order')
                 ->where('receipt_fulfillment_enabled', 1)->with('sell_lines')->findOrFail(request()->input('sales_order_id'));
+
+            foreach ($sales_order->sell_lines->whereNull('parent_sell_line_id') as $sales_order_line) {
+                $already_purchased = (float) PurchaseLine::where('sales_order_line_id', $sales_order_line->id)->sum('quantity');
+                $remaining_quantity = max(0, (float) $sales_order_line->quantity - $already_purchased);
+
+                if ($remaining_quantity > 0.00001) {
+                    $sales_order_purchase_items[] = [
+                        'product_id' => (int) $sales_order_line->product_id,
+                        'variation_id' => (int) $sales_order_line->variation_id,
+                        'quantity' => $remaining_quantity,
+                    ];
+                }
+            }
         }
 
         return view('purchase_order.create')
-            ->with(compact('taxes', 'business_locations', 'currency_details', 'customer_groups', 'types', 'shortcuts', 'bl_attributes', 'shipping_statuses', 'users', 'common_settings', 'sales_order'));
+            ->with(compact('taxes', 'business_locations', 'currency_details', 'customer_groups', 'types', 'shortcuts', 'bl_attributes', 'shipping_statuses', 'users', 'common_settings', 'sales_order', 'sales_order_purchase_items'));
     }
 
     /**
