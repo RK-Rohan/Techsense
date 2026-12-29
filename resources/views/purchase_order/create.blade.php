@@ -137,6 +137,78 @@
                 </div>
             </div>
 		</div>
+	@if(!empty($sales_order))
+		<div class="row">
+			<div class="col-sm-3">
+				<div class="form-group">
+					{!! Form::label('sales_order_reference', __('lang_v1.sales_order') . ':') !!}
+					{!! Form::text('sales_order_reference', $sales_order->invoice_no, ['class' => 'form-control', 'readonly']); !!}
+				</div>
+			</div>
+			<div class="col-sm-3">
+				<div class="form-group">
+					{!! Form::label('sales_order_customer', __('contact.customer') . ':') !!}
+					{!! Form::text('sales_order_customer', $sales_order->contact->name ?? '', ['class' => 'form-control', 'readonly']); !!}
+				</div>
+			</div>
+		</div>
+	@endif
+	<div class="row">
+		<div class="col-sm-3">
+			<div class="form-group">
+				{!! Form::label('tracking_number', __('lang_v1.tracking_number') . ':') !!}
+				{!! Form::text('tracking_number', null, ['class' => 'form-control', 'placeholder' => __('lang_v1.tracking_number')]); !!}
+			</div>
+		</div>
+		<div class="col-sm-3">
+			<div class="form-group">
+				{!! Form::label('shipping_status', __('lang_v1.shipping_status') . ':') !!}
+				{!! Form::select('shipping_status', $shipping_statuses, null, ['class' => 'form-control select2', 'placeholder' => __('messages.please_select')]); !!}
+			</div>
+		</div>
+		<div class="col-sm-3">
+			<div class="form-group">
+				{!! Form::label('shipping_line_id', __('lang_v1.shipping_line') . ':') !!}
+				{!! Form::select('shipping_line_ids[]', $shipping_lines, null, ['class' => 'form-control select2', 'multiple' => true, 'id' => 'shipping_line_id', 'style' => 'width:100%']); !!}
+			</div>
+		</div>
+		@php
+			$purchase_custom_fields = $custom_labels['purchase'] ?? [];
+		@endphp
+		@foreach([1, 2, 3, 4] as $custom_field_index)
+			@php
+				$custom_field_key = 'custom_field_'.$custom_field_index;
+				$custom_field_label = $purchase_custom_fields[$custom_field_key] ?? '';
+				if (empty($custom_field_label) && $custom_field_index === 1) $custom_field_label = 'Company Name';
+				if (empty($custom_field_label) && $custom_field_index === 2) $custom_field_label = 'Client PO';
+				$custom_field_required = !empty($purchase_custom_fields['is_'.$custom_field_key.'_required']) && $purchase_custom_fields['is_'.$custom_field_key.'_required'] == 1;
+			@endphp
+			@if(!empty($custom_field_label) && stripos($custom_field_label, 'sales invoice') === false)
+				<div class="col-sm-3">
+					<div class="form-group">
+						{!! Form::label($custom_field_key, $custom_field_label.($custom_field_required ? ':*' : ':')) !!}
+						{!! Form::text($custom_field_key, $sales_order_purchase_custom_fields[$custom_field_index] ?? null, ['class' => 'form-control', 'placeholder' => $custom_field_label, 'required' => $custom_field_required]); !!}
+					</div>
+				</div>
+			@endif
+		@endforeach
+	</div>
+	<div class="row">
+		<div class="col-sm-6">
+			<table class="table table-condensed" id="purchase_investors_table">
+				<thead><tr><th>{{ __('lang_v1.investor_name') }}</th><th style="width:35%">Investor Amount</th><th style="width:40px"></th></tr></thead>
+				<tbody>@include('purchase.partials.investor_row', ['index' => 0])</tbody>
+				<tfoot><tr><td><button type="button" class="btn btn-default btn-xs" id="add_purchase_investor"><i class="fa fa-plus"></i> Add investor</button></td><td><strong>Total: <span id="purchase_investors_total">0.00</span></strong></td><td></td></tr></tfoot>
+			</table>
+			<script type="text/template" id="purchase_investor_row_template">@include('purchase.partials.investor_row', ['index' => '__index__'])</script>
+		</div>
+		<div class="col-sm-6">
+			<div class="form-group">
+				{!! Form::label('supplier_note', __('lang_v1.supplier_note') . ':') !!}
+				{!! Form::textarea('supplier_note', null, ['class' => 'form-control', 'rows' => 3, 'placeholder' => __('lang_v1.supplier_note')]); !!}
+			</div>
+		</div>
+	</div>
 		@if(!empty($common_settings['enable_purchase_requisition']))
 		<div class="row">
 			<div class="col-sm-3">
@@ -182,7 +254,7 @@
 							<tr>
 								<th>#</th>
 								<th>@lang( 'product.product_name' )</th>
-								<th>@lang( 'lang_v1.order_quantity' )</th>
+								<th>@lang( 'purchase.purchase_quantity' )</th>
 								<th>@lang( 'lang_v1.unit_cost_before_discount' )</th>
 								<th>@lang( 'lang_v1.discount_percent' )</th>
 								<th>@lang( 'purchase.unit_cost_before_tax' )</th>
@@ -190,9 +262,19 @@
 								<th class="{{$hide_tax}}">@lang( 'purchase.product_tax' )</th>
 								<th class="{{$hide_tax}}">@lang( 'purchase.net_cost' )</th>
 								<th>@lang( 'purchase.line_total' )</th>
-								<th class="hide">
+								<th class="@if(!session('business.enable_editing_product_from_purchase')) hide @endif">
 									@lang( 'lang_v1.profit_margin' )
 								</th>
+								<th>
+									@lang( 'purchase.unit_selling_price' )
+									<small>(@lang('product.inc_of_tax'))</small>
+								</th>
+								@if(session('business.enable_lot_number'))
+									<th>@lang('lang_v1.lot_number')</th>
+								@endif
+								@if(session('business.enable_product_expiry'))
+									<th>@lang('product.mfg_date') / @lang('product.exp_date')</th>
+								@endif
 								<th><i class="fa fa-trash" aria-hidden="true"></i></th>
 							</tr>
 						</thead>
@@ -530,6 +612,27 @@
 			if($('#location_id').length){
 				$('#location_id').change();
 			}
+			$('#shipping_line_id').select2({width: '100%'});
+			$('#purchase_investors_table .investor-select').select2({width: '100%'});
+			var investorIndex = 1;
+			function addPurchaseOrderInvestorRow() {
+				var html = $.trim($('#purchase_investor_row_template').html()).replace(/__index__/g, investorIndex++);
+				var row = $(html).appendTo('#purchase_investors_table tbody');
+				row.find('.investor-select').select2({width: '100%'});
+			}
+			function updatePurchaseOrderInvestorTotal() {
+				var total = 0;
+				$('#purchase_investors_table .investor-amount').each(function () { total += __read_number($(this)); });
+				$('#purchase_investors_total').text(__number_f(total));
+			}
+			$(document).on('click', '#add_purchase_investor', addPurchaseOrderInvestorRow);
+			$(document).on('click', '.remove-purchase-investor', function () {
+				$(this).closest('tr').remove();
+				if (!$('#purchase_investors_table tbody tr').length) addPurchaseOrderInvestorRow();
+				updatePurchaseOrderInvestorTotal();
+			});
+			$(document).on('change keyup', '#purchase_investors_table .investor-amount', updatePurchaseOrderInvestorTotal);
+			updatePurchaseOrderInvestorTotal();
 
 			var salesOrderPurchaseItems = @json($sales_order_purchase_items ?? []);
 			function addSalesOrderPurchaseItem(index) {

@@ -7,7 +7,9 @@ use App\BusinessLocation;
 use App\Contact;
 use App\CustomerGroup;
 use App\Media;
+use App\Models\Investor;
 use App\PurchaseLine;
+use App\ShippingLine;
 use App\TaxRate;
 use App\Transaction;
 use App\User;
@@ -17,6 +19,7 @@ use App\Utils\ProductUtil;
 use App\Utils\TransactionUtil;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Spatie\Activitylog\Models\Activity;
 use Yajra\DataTables\Facades\DataTables;
 
@@ -277,16 +280,20 @@ class PurchaseOrderController extends Controller
         $shortcuts = json_decode($business_details->keyboard_shortcuts, true);
 
         $shipping_statuses = $this->transactionUtil->shipping_statuses();
+        $shipping_lines = ShippingLine::forDropdown($business_id);
+        $investors = Investor::orderBy('name')->pluck('name', 'id');
 
         //Added check because $users is of no use if enable_contact_assign if false
         $users = config('constants.enable_contact_assign') ? User::forDropdown($business_id, false, false, false, true) : [];
 
         $common_settings = ! empty(session('business.common_settings')) ? session('business.common_settings') : [];
+        $custom_labels = json_decode(session('business.custom_labels'), true) ?: [];
         $sales_order = null;
         $sales_order_purchase_items = [];
+        $sales_order_purchase_custom_fields = [];
         if (request()->filled('sales_order_id')) {
             $sales_order = Transaction::where('business_id', $business_id)->where('type', 'sales_order')
-                ->where('receipt_fulfillment_enabled', 1)->with('sell_lines')->findOrFail(request()->input('sales_order_id'));
+                ->where('receipt_fulfillment_enabled', 1)->with(['sell_lines', 'contact'])->findOrFail(request()->input('sales_order_id'));
 
             foreach ($sales_order->sell_lines->whereNull('parent_sell_line_id') as $sales_order_line) {
                 $already_purchased = (float) PurchaseLine::where('sales_order_line_id', $sales_order_line->id)->sum('quantity');
@@ -300,10 +307,38 @@ class PurchaseOrderController extends Controller
                     ];
                 }
             }
+
+            $companyName = $sales_order->contact
+                ? (trim((string) $sales_order->contact->supplier_business_name) ?: $sales_order->contact->name)
+                : '';
+            $sellCustomLabels = $custom_labels['sell'] ?? [];
+            $purchaseCustomLabels = $custom_labels['purchase'] ?? [];
+            $companyField = collect([1, 2, 3, 4])->first(function ($index) use ($purchaseCustomLabels) {
+                return stripos($purchaseCustomLabels['custom_field_'.$index] ?? '', 'company name') !== false;
+            });
+            if (! $companyField && empty($purchaseCustomLabels['custom_field_1'])) {
+                $companyField = 1;
+            }
+            $purchasePoField = collect([1, 2, 3, 4])->first(function ($index) use ($purchaseCustomLabels) {
+                return preg_match('/\bp\.?\s?o\b|client\s*p\.?\s?o/i', $purchaseCustomLabels['custom_field_'.$index] ?? '');
+            });
+            if (! $purchasePoField && empty($purchaseCustomLabels['custom_field_2'])) {
+                $purchasePoField = 2;
+            }
+            $sellPoField = collect([1, 2, 3, 4, 5, 6])->first(function ($index) use ($sellCustomLabels) {
+                return preg_match('/\bp\.?\s?o\b|client\s*p\.?\s?o/i', $sellCustomLabels['custom_field_'.$index] ?? '');
+            });
+
+            if ($companyField) {
+                $sales_order_purchase_custom_fields[$companyField] = $companyName;
+            }
+            if ($purchasePoField && $sellPoField) {
+                $sales_order_purchase_custom_fields[$purchasePoField] = (string) $sales_order->{'custom_field_'.$sellPoField};
+            }
         }
 
         return view('purchase_order.create')
-            ->with(compact('taxes', 'business_locations', 'currency_details', 'customer_groups', 'types', 'shortcuts', 'bl_attributes', 'shipping_statuses', 'users', 'common_settings', 'sales_order', 'sales_order_purchase_items'));
+            ->with(compact('taxes', 'business_locations', 'currency_details', 'customer_groups', 'types', 'shortcuts', 'bl_attributes', 'shipping_statuses', 'shipping_lines', 'investors', 'users', 'common_settings', 'custom_labels', 'sales_order', 'sales_order_purchase_items', 'sales_order_purchase_custom_fields'));
     }
 
     /**
@@ -326,7 +361,7 @@ class PurchaseOrderController extends Controller
                 return $this->moduleUtil->expiredResponse(action([\App\Http\Controllers\PurchaseController::class, 'index']));
             }
 
-            $transaction_data = $request->only(['ref_no', 'contact_id', 'transaction_date', 'total_before_tax', 'location_id', 'discount_type', 'discount_amount', 'tax_id', 'tax_amount', 'shipping_details', 'shipping_charges', 'final_total', 'additional_notes', 'exchange_rate', 'pay_term_number', 'pay_term_type', 'shipping_address', 'shipping_status', 'delivered_to', 'delivery_date', 'purchase_requisition_ids']);
+            $transaction_data = $request->only(['ref_no', 'contact_id', 'transaction_date', 'total_before_tax', 'location_id', 'discount_type', 'discount_amount', 'tax_id', 'tax_amount', 'shipping_details', 'shipping_charges', 'final_total', 'additional_notes', 'exchange_rate', 'pay_term_number', 'pay_term_type', 'shipping_address', 'shipping_status', 'delivered_to', 'delivery_date', 'purchase_requisition_ids', 'tracking_number', 'custom_field_1', 'custom_field_2', 'custom_field_3', 'custom_field_4', 'supplier_note']);
 
             $exchange_rate = $transaction_data['exchange_rate'];
 
@@ -358,12 +393,35 @@ class PurchaseOrderController extends Controller
                 'location_id' => 'required',
                 'final_total' => 'required',
                 'document' => 'file|max:'.(config('constants.document_size_limit') / 1000),
+                'investors' => 'nullable|array',
+                'investors.*.investor_id' => 'nullable|integer|exists:investors,id',
+                'investors.*.amount' => 'nullable|string|max:50',
+                'shipping_line_ids' => 'nullable|array',
+                'shipping_line_ids.*' => ['integer', Rule::exists('shipping_lines', 'id')->where(function ($query) use ($business_id) {
+                    $query->where('business_id', $business_id);
+                })],
             ]);
 
             $user_id = $request->session()->get('user.id');
             $enable_product_editing = $request->session()->get('business.enable_editing_product_from_purchase');
 
             $currency_details = $this->transactionUtil->purchaseCurrencyDetails($business_id);
+            $shipping_line_ids = array_values(array_unique(array_filter((array) $request->input('shipping_line_ids'), 'is_numeric')));
+            $transaction_data['shipping_line_ids'] = $shipping_line_ids ?: null;
+            $transaction_data['shipping_line_id'] = $shipping_line_ids[0] ?? null;
+            $purchase_investors = collect($request->input('investors', []))
+                ->filter(function ($row) {
+                    return ! empty($row['investor_id']);
+                })
+                ->map(function ($row) use ($currency_details) {
+                    return [
+                        'investor_id' => (int) $row['investor_id'],
+                        'amount' => $this->productUtil->num_uf($row['amount'] ?? 0, $currency_details),
+                    ];
+                })
+                ->values()
+                ->all();
+            $transaction_data['investor_id'] = $purchase_investors[0]['investor_id'] ?? null;
 
             //unformat input values
             $transaction_data['total_before_tax'] = $this->productUtil->num_uf($transaction_data['total_before_tax'], $currency_details) * $exchange_rate;
@@ -421,6 +479,10 @@ class PurchaseOrderController extends Controller
             }
 
             $transaction = Transaction::create($transaction_data);
+
+            foreach ($purchase_investors as $purchase_investor) {
+                $transaction->purchase_investors()->create($purchase_investor + ['business_id' => $business_id]);
+            }
 
             //Upload Shipping documents
             Media::uploadMedia($business_id, $transaction, $request, 'shipping_documents', false, 'shipping_document');
