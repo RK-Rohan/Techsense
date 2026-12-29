@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\BusinessLocation;
+use App\Account;
 use App\Contact;
 use App\PurchaseLine;
 use App\TaxRate;
@@ -239,6 +240,20 @@ class SalesOrderController extends Controller
         $itemsTotal = $lines->sum(function ($line) use ($quantities) {
             return (float) $quantities[$line->id] * (float) $line->unit_price_inc_tax;
         });
+        $originalBase = (float) TransactionSellLine::where('transaction_id', $order->id)
+            ->whereNull('parent_sell_line_id')->sum(DB::raw('quantity * unit_price_inc_tax'));
+        $isFinalInvoice = true;
+        foreach ($order->sell_lines()->whereNull('parent_sell_line_id')->get() as $orderedLine) {
+            if ((float) $orderedLine->so_quantity_invoiced + (float) ($quantities[$orderedLine->id] ?? 0) < (float) $orderedLine->quantity - 0.00001) {
+                $isFinalInvoice = false;
+                break;
+            }
+        }
+        $alreadyAllocatedShipping = (float) DB::table('sales_order_financial_allocations')
+            ->where('sales_order_id', $order->id)->where('allocation_type', 'shipping')->sum('amount');
+        $allocatedShipping = $isFinalInvoice
+            ? round(max(0, (float) $order->shipping_charges - $alreadyAllocatedShipping), 4)
+            : ($originalBase > 0 ? round((float) $order->shipping_charges * $itemsTotal / $originalBase, 4) : 0);
         $receipt = null;
         if (!empty($review['purchase_receipt_id'])) {
             $receipt = Transaction::where('business_id', $businessId)->where('type', 'purchase')
@@ -249,17 +264,43 @@ class SalesOrderController extends Controller
             'lines' => $lines,
             'quantities' => $quantities,
             'itemsTotal' => $itemsTotal,
+            'allocatedShipping' => $allocatedShipping,
             'receipt' => $receipt,
             'receiptId' => $review['purchase_receipt_id'],
             'idempotencyKey' => $review['idempotency_key'],
             'reviewToken' => $token,
+            'paymentTypes' => $this->productUtil->payment_types($order->location, true),
+            'paymentAccounts' => Account::forDropdown($businessId, true, false, true),
         ]);
     }
 
     public function storePartialInvoice(Request $request, $id)
     {
         abort_unless(auth()->user()->can('sell.create') || auth()->user()->can('direct_sell.access'), 403);
-        $request->validate(['quantities' => 'required|array', 'quantities.*' => 'nullable|numeric|min:0', 'purchase_receipt_id' => 'nullable|integer', 'idempotency_key' => 'required|string|max:64', 'review_token' => 'nullable|string|size:32']);
+        $request->validate([
+            'quantities' => 'required|array',
+            'quantities.*' => 'nullable|numeric|min:0',
+            'purchase_receipt_id' => 'nullable|integer',
+            'idempotency_key' => 'required|string|max:64',
+            'review_token' => 'nullable|string|size:32',
+            'sale_date' => 'required|date',
+            'ref_no' => 'nullable|string|max:255',
+            'contact_to' => 'nullable|string|max:255',
+            'mushak_no' => 'nullable|string|max:255',
+            'sale_note' => 'nullable|string',
+            'shipping_details' => 'nullable|string',
+            'shipping_address' => 'nullable|string',
+            'shipping_charges' => 'nullable|numeric|min:0',
+            'shipping_status' => 'nullable|string|max:32',
+            'delivered_to' => 'nullable|string|max:255',
+            'delivery_number' => 'nullable|string|max:255',
+            'tracking_number' => 'nullable|string|max:255',
+            'payment_amount' => 'nullable|numeric|min:0',
+            'payment_method' => 'required|string|max:64',
+            'payment_account_id' => 'nullable|integer',
+            'payment_note' => 'nullable|string',
+            'paid_on' => 'nullable|date',
+        ]);
         $businessId = $request->session()->get('user.business_id');
 
         try {
@@ -336,7 +377,9 @@ class SalesOrderController extends Controller
                 }
                 $vatRate = $order->tax ? (float) $order->tax->amount : 0;
                 $vatAmount = round(max(0, $itemsTotal - $discountAmount) * $vatRate / 100, 4);
-                $shipping = $fixedAllocation('shipping', $order->shipping_charges);
+                $shipping = $request->filled('shipping_charges')
+                    ? round((float) $request->input('shipping_charges'), 4)
+                    : $fixedAllocation('shipping', $order->shipping_charges);
                 $additionalCharges = [];
                 foreach (range(1, 4) as $i) {
                     $additionalCharges[$i] = $fixedAllocation('additional_expense_'.$i, $order->{'additional_expense_value_'.$i});
@@ -358,8 +401,18 @@ class SalesOrderController extends Controller
                 $invoice->parent_transaction_id = $order->id;
                 $invoice->source_quotation_id = null;
                 $invoice->receipt_fulfillment_enabled = false;
-                $invoice->transaction_date = now();
+                $invoice->transaction_date = \Carbon\Carbon::parse($request->input('sale_date'))->toDateTimeString();
                 $invoice->created_by = auth()->id();
+                $invoice->ref_no = $request->input('ref_no', $order->ref_no);
+                $invoice->custom_field_1 = $request->input('contact_to', $order->custom_field_1);
+                $invoice->custom_field_3 = $request->input('mushak_no', $order->custom_field_3);
+                $invoice->additional_notes = $request->input('sale_note', $order->additional_notes);
+                $invoice->shipping_details = $request->input('shipping_details', $order->shipping_details);
+                $invoice->shipping_address = $request->input('shipping_address', $order->shipping_address);
+                $invoice->shipping_status = $request->input('shipping_status', $order->shipping_status ?: 'ordered');
+                $invoice->delivered_to = $request->input('delivered_to', $order->delivered_to);
+                $invoice->delivery_number = $request->input('delivery_number', $order->delivery_number);
+                $invoice->tracking_number = $request->input('tracking_number', $order->tracking_number);
                 $invoice->total_before_tax = round($itemsTotal, 4);
                 $invoice->item_tax_amount = round($itemTaxAmount, 4);
                 $invoice->tax_amount = $vatAmount;
@@ -418,6 +471,19 @@ class SalesOrderController extends Controller
                     'location_id' => $invoice->location_id,
                     'pos_settings' => $posSettings,
                 ], $invoice->sell_lines, 'purchase');
+                $paymentAmount = (float) $request->input('payment_amount', 0);
+                if ($paymentAmount > 0) {
+                    if ($paymentAmount > $invoice->final_total + 0.00001) {
+                        throw ValidationException::withMessages(['payment_amount' => 'Payment cannot be greater than the invoice total.']);
+                    }
+                    $this->transactionUtil->createOrUpdatePaymentLines($invoice, [[
+                        'amount' => $paymentAmount,
+                        'method' => $request->input('payment_method'),
+                        'account_id' => $request->input('payment_account_id'),
+                        'paid_on' => $request->input('paid_on'),
+                        'note' => $request->input('payment_note'),
+                    ]], $businessId, auth()->id());
+                }
                 app(\App\Utils\ModuleUtil::class)->getModuleData('after_sale_saved', ['transaction' => $invoice, 'input' => []]);
 
                 return $invoice;
