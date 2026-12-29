@@ -51,16 +51,16 @@
                     @foreach($lines as $line)
                         <tr>
                             <td>{{ $line->product->name ?? '' }} {{ $line->variations->name ?? '' }}</td>
-                            <td>@format_quantity($line->quantity)</td>
-                            <td>@format_quantity($line->fulfillment['purchased'])</td>
-                            <td>@format_quantity($line->fulfillment['received'])</td>
-                            <td>@format_quantity($line->fulfillment['reserved'])</td>
-                            <td><strong>@format_quantity($line->fulfillment['available'])</strong></td>
-                            <td>@format_quantity($line->fulfillment['invoiced'])</td>
-                            <td>@format_quantity($line->fulfillment['delivered'])</td>
-                            <td>@format_quantity($line->fulfillment['pending_receipt'])</td>
-                            <td>@format_quantity($line->fulfillment['pending_invoice'])</td>
-                            <td>@format_quantity($line->fulfillment['pending_delivery'])</td>
+                            <td>{{ @format_quantity($line->quantity) }}</td>
+                            <td>{{ @format_quantity($line->fulfillment['purchased']) }}</td>
+                            <td>{{ @format_quantity($line->fulfillment['received']) }}</td>
+                            <td>{{ @format_quantity($line->fulfillment['reserved']) }}</td>
+                            <td><strong>{{ @format_quantity($line->fulfillment['available']) }}</strong></td>
+                            <td>{{ @format_quantity($line->fulfillment['invoiced']) }}</td>
+                            <td>{{ @format_quantity($line->fulfillment['delivered']) }}</td>
+                            <td>{{ @format_quantity($line->fulfillment['pending_receipt']) }}</td>
+                            <td>{{ @format_quantity($line->fulfillment['pending_invoice']) }}</td>
+                            <td>{{ @format_quantity($line->fulfillment['pending_delivery']) }}</td>
                         </tr>
                     @endforeach
                     </tbody>
@@ -76,9 +76,9 @@
                         <tr>
                             <td>{{ $allocation->receiptLine->transaction->ref_no ?? ('#'.$allocation->purchase_receipt_id) }}</td>
                             <td>{{ $allocation->receiptLine->product->name ?? '' }}</td>
-                            <td>@format_quantity($allocation->allocated_quantity)</td>
-                            <td>@format_quantity($allocation->invoiced_quantity)</td>
-                            <td>@format_quantity(max(0, $allocation->allocated_quantity - $allocation->invoiced_quantity))</td>
+                            <td>{{ @format_quantity($allocation->allocated_quantity) }}</td>
+                            <td>{{ @format_quantity($allocation->invoiced_quantity) }}</td>
+                            <td>{{ @format_quantity(max(0, $allocation->allocated_quantity - $allocation->invoiced_quantity)) }}</td>
                             <td><a class="btn btn-xs btn-primary" href="{{ route('sales-order.partial-invoice', $order->id) }}?purchase_receipt_id={{ $allocation->purchase_receipt_id }}">Create Invoice</a></td>
                         </tr>
                     @empty
@@ -91,7 +91,7 @@
                 @endphp
                 <tr>
                     <td>{{ $candidate->transaction->ref_no ?? ('#'.$candidate->transaction_id) }} <span class="label label-default">Unallocated receipt</span></td>
-                    <td>{{ $candidate->product->name ?? '' }}</td><td>--</td><td>--</td><td>@format_quantity($candidateRemaining)</td>
+                    <td>{{ $candidate->product->name ?? '' }}</td><td>--</td><td>--</td><td>{{ @format_quantity($candidateRemaining) }}</td>
                     <td><a class="btn btn-xs btn-default" href="{{ route('sales-order.receipt-allocation.create', [$order->id, $candidate->id]) }}">Allocate to this order</a></td>
                 </tr>
             @endforeach
@@ -128,7 +128,7 @@
                 <thead><tr><th>Date</th><th>Invoice</th><th>Delivery Number</th><th>Quantity</th><th>User</th></tr></thead>
                 <tbody>
                 @forelse($deliveries as $delivery)
-                    <tr><td>{{ @format_datetime($delivery->delivered_at) }}</td><td>{{ $invoices->firstWhere('id', $delivery->invoice_id)->invoice_no ?? ('#'.$delivery->invoice_id) }}</td><td>{{ $delivery->delivery_number ?? '--' }}</td><td>@format_quantity($delivery->quantity)</td><td>#{{ $delivery->delivered_by ?? '' }}</td></tr>
+                    <tr><td>{{ @format_datetime($delivery->delivered_at) }}</td><td>{{ $invoices->firstWhere('id', $delivery->invoice_id)->invoice_no ?? ('#'.$delivery->invoice_id) }}</td><td>{{ $delivery->delivery_number ?? '--' }}</td><td>{{ @format_quantity($delivery->quantity) }}</td><td>#{{ $delivery->delivered_by ?? '' }}</td></tr>
                 @empty
                     <tr><td colspan="5" class="text-muted">No deliveries recorded.</td></tr>
                 @endforelse
