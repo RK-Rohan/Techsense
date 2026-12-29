@@ -1589,24 +1589,35 @@ class PurchaseController extends Controller
     {
         $query = Transaction::leftJoin('contacts as c', 'transactions.contact_id', '=', 'c.id')
             ->where('transactions.business_id', $business_id)
-            ->where('transactions.type', 'sell');
+            ->whereIn('transactions.type', ['sell', 'sales_order']);
 
         $query->where(function ($q) use ($selected_id) {
-            $q->where(function ($drafts) {
-                $drafts->where('transactions.status', 'draft')
-                    ->where(function ($sub) {
-                        $sub->whereNull('transactions.sub_status')
-                            ->orWhere('transactions.sub_status', '!=', 'quotation');
-                    });
+            $q->where(function ($sources) {
+                $sources->where(function ($drafts) {
+                    $drafts->where('transactions.type', 'sell')
+                        ->where('transactions.status', 'draft')
+                        ->where(function ($sub) {
+                            $sub->whereNull('transactions.sub_status')
+                                ->orWhere('transactions.sub_status', '!=', 'quotation');
+                        });
 
-                $permitted_locations = auth()->user()->permitted_locations();
-                if ($permitted_locations != 'all') {
-                    $drafts->whereIn('transactions.location_id', $permitted_locations);
-                }
+                    $permitted_locations = auth()->user()->permitted_locations();
+                    if ($permitted_locations != 'all') {
+                        $drafts->whereIn('transactions.location_id', $permitted_locations);
+                    }
 
-                if (! auth()->user()->can('draft.view_all') && auth()->user()->can('draft.view_own')) {
-                    $drafts->where('transactions.created_by', auth()->id());
-                }
+                    if (! auth()->user()->can('draft.view_all') && auth()->user()->can('draft.view_own')) {
+                        $drafts->where('transactions.created_by', auth()->id());
+                    }
+                })->orWhere(function ($orders) {
+                    $orders->where('transactions.type', 'sales_order')
+                        ->where('transactions.status', 'ordered');
+
+                    $permitted_locations = auth()->user()->permitted_locations();
+                    if ($permitted_locations != 'all') {
+                        $orders->whereIn('transactions.location_id', $permitted_locations);
+                    }
+                });
             });
 
             if (! empty($selected_id)) {
@@ -1616,6 +1627,7 @@ class PurchaseController extends Controller
 
         return $query->select(
             'transactions.id',
+            'transactions.type',
             'transactions.invoice_no',
             'transactions.transaction_date',
             DB::raw("COALESCE(NULLIF(TRIM(c.supplier_business_name), ''), c.name) as contact_name")
@@ -1623,7 +1635,7 @@ class PurchaseController extends Controller
             ->orderBy('transactions.transaction_date', 'desc')
             ->get()
             ->mapWithKeys(function ($quotation) {
-                $label = $quotation->invoice_no;
+                $label = ($quotation->type === 'sales_order' ? 'Sales Order: ' : 'Draft: ').$quotation->invoice_no;
                 if (! empty($quotation->contact_name)) {
                     $label .= ' - '.$quotation->contact_name;
                 }
@@ -1649,7 +1661,7 @@ class PurchaseController extends Controller
         $business_id = request()->session()->get('user.business_id');
 
         $quotation = Transaction::where('business_id', $business_id)
-            ->where('type', 'sell')
+            ->whereIn('type', ['sell', 'sales_order'])
             ->with([
                 'sell_lines',
                 'sell_lines.product',
