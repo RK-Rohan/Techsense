@@ -1289,6 +1289,9 @@ class ProductUtil extends Util
             $purchase_line->exp_date = ! empty($data['exp_date']) ? $this->uf_date($data['exp_date']) : null;
             $purchase_line->sub_unit_id = ! empty($data['sub_unit_id']) ? $data['sub_unit_id'] : null;
             $purchase_line->purchase_order_line_id = ! empty($data['purchase_order_line_id']) ? $data['purchase_order_line_id'] : null;
+            if ($transaction->type == 'purchase_order' && array_key_exists('sales_order_line_id', $data)) {
+                $purchase_line->sales_order_line_id = ! empty($data['sales_order_line_id']) ? $data['sales_order_line_id'] : null;
+            }
             $purchase_line->purchase_requisition_line_id = ! empty($data['purchase_requisition_line_id']) && $transaction->type == 'purchase_order' ? $data['purchase_requisition_line_id'] : null;
 
             if (! empty($data['secondary_unit_quantity'])) {

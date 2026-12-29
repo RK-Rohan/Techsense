@@ -8,6 +8,22 @@
     </h4>
 </div>
 <div class="modal-body">
+  @if($purchase->type == 'purchase_order' && auth()->user()->can('purchase.create') && in_array($purchase->status, ['ordered', 'partial']))
+    <div class="alert alert-info no-print">
+      <a class="btn btn-primary btn-sm" href="{{ action([\App\Http\Controllers\PurchaseController::class, 'create'], ['purchase_order_id' => $purchase->id]) }}">
+        <i class="fa fa-truck"></i> Receive Items
+      </a>
+    </div>
+  @endif
+  @if($purchase->type == 'purchase' && !empty($receipt_sales_orders) && $receipt_sales_orders->isNotEmpty())
+    <div class="alert alert-info no-print">
+      @foreach($receipt_sales_orders as $receipt_order)
+        <a class="btn btn-primary btn-sm" href="{{ route('sales-order.partial-invoice', $receipt_order->id) }}?purchase_receipt_id={{ $purchase->id }}">
+          Create Invoice from Receipt · {{ $receipt_order->invoice_no }}
+        </a>
+      @endforeach
+    </div>
+  @endif
   <div class="row">
     <div class="col-sm-12">
       <p class="pull-right"><b>@lang('messages.date'):</b> {{ @format_date($purchase->transaction_date) }}</p>

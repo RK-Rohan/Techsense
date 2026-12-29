@@ -20,6 +20,10 @@
 	@include('layouts.partials.error')
 
 	{!! Form::open(['url' => action([\App\Http\Controllers\PurchaseOrderController::class, 'store']), 'method' => 'post', 'id' => 'add_purchase_form', 'files' => true ]) !!}
+	@if(!empty($sales_order))
+		<input type="hidden" name="sales_order_id" value="{{ $sales_order->id }}">
+		<div class="alert alert-info">Creating procurement for Sales Order <strong>{{ $sales_order->invoice_no }}</strong>. Matching product lines will be linked for receipt eligibility.</div>
+	@endif
 	@component('components.widget', ['class' => 'box-solid'])
 		<input type="hidden" id="is_purchase_order">
 		<div class="row">

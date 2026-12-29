@@ -7,6 +7,12 @@
 </div>
 
 <div class="modal-body">
+    @if($sell->type == 'sales_order' && !empty($sell->receipt_fulfillment_enabled))
+      <div class="alert alert-info no-print">
+        Receipt-based fulfillment is enabled for this Sales Order.
+        <a class="btn btn-primary btn-xs" href="{{ route('sales-order.show', $sell->id) }}" target="_blank">Open Fulfillment Dashboard</a>
+      </div>
+    @endif
     <div class="row">
       <div class="col-xs-12">
           <p class="pull-right"><b>@lang('messages.date'):</b> {{ @format_date($sell->transaction_date) }}</p>

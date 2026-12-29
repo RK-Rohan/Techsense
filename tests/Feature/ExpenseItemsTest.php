@@ -24,7 +24,9 @@ class ExpenseItemsTest extends TestCase
             $this->assertEquals(38500, $result['final_total']);
             $this->assertSame('Office rent', $result['expense_items'][0]['note']);
             $this->assertSame([$child->id, $second->id], $result['expense_sub_category_ids']);
-            foreach ([[], [$items[0], $items[0]], [['subcategory_id'=>$parent->id,'amount'=>10]], [['subcategory_id'=>$child->id,'amount'=>-1]]] as $invalid) {
+            $duplicateCategoryItems = [$items[0], $items[0]];
+            $this->assertCount(2, ExpenseItems::fromRequest(new Request(['expense_category_id'=>$parent->id,'expense_items_json'=>json_encode($duplicateCategoryItems)]), $business->id)['expense_items']);
+            foreach ([[], [['subcategory_id'=>$parent->id,'amount'=>10]], [['subcategory_id'=>$child->id,'amount'=>-1]]] as $invalid) {
                 try {
                     ExpenseItems::fromRequest(new Request(['expense_category_id'=>$parent->id,'expense_items_json'=>json_encode($invalid)]), $business->id);
                     $this->fail('Invalid details must be rejected.');

@@ -334,8 +334,38 @@ class PurchaseController extends Controller
         $shipping_lines = ShippingLine::forDropdown($business_id);
         $investors = Investor::orderBy('name')->pluck('name', 'id');
 
+        // Load only outstanding PO quantities when receiving from PO details.
+        $selected_purchase_order = null;
+        $purchase_order_lines_html = '';
+        $selected_supplier_options = [];
+        $selected_purchase_order_options = [];
+        $purchase_order_location_id = null;
+        if (request()->filled('purchase_order_id') && ! empty($common_settings['enable_purchase_order'])) {
+            $selected_purchase_order = Transaction::where('business_id', $business_id)
+                ->where('type', 'purchase_order')
+                ->whereIn('status', ['ordered', 'partial'])
+                ->with(['purchase_lines', 'purchase_lines.variations', 'purchase_lines.product', 'purchase_lines.product.unit', 'purchase_lines.variations.product_variation'])
+                ->findOrFail(request()->input('purchase_order_id'));
+
+            $selected_supplier_options = Contact::suppliersDropdown($business_id, false)->only([$selected_purchase_order->contact_id]);
+            $selected_purchase_order_options = [$selected_purchase_order->id => $selected_purchase_order->ref_no];
+            $purchase_order_location_id = $selected_purchase_order->location_id;
+            $sub_units_array = [];
+            foreach ($selected_purchase_order->purchase_lines as $purchase_order_line) {
+                $sub_units_array[$purchase_order_line->id] = $this->productUtil->getSubUnits(
+                    $business_id, $purchase_order_line->product->unit->id, false, $purchase_order_line->product_id
+                );
+            }
+            $hide_tax = session('business.enable_inline_tax') == 1 ? '' : 'hide';
+            $row_count = 0;
+            $purchase_order = $selected_purchase_order;
+            $purchase_order_lines_html = view('purchase.partials.purchase_order_lines')->with(compact(
+                'purchase_order', 'taxes', 'hide_tax', 'currency_details', 'row_count', 'sub_units_array'
+            ))->render();
+        }
+
         return view('purchase.create')
-            ->with(compact('taxes', 'orderStatuses', 'business_locations', 'currency_details', 'default_purchase_status', 'customer_groups', 'types', 'shortcuts', 'payment_line', 'payment_types', 'accounts', 'bl_attributes', 'common_settings', 'quotations', 'shipping_statuses', 'shipping_lines', 'investors'));
+            ->with(compact('taxes', 'orderStatuses', 'business_locations', 'currency_details', 'default_purchase_status', 'customer_groups', 'types', 'shortcuts', 'payment_line', 'payment_types', 'accounts', 'bl_attributes', 'common_settings', 'quotations', 'shipping_statuses', 'shipping_lines', 'investors', 'selected_purchase_order', 'purchase_order_lines_html', 'selected_supplier_options', 'selected_purchase_order_options', 'purchase_order_location_id'));
     }
 
     /**
@@ -475,6 +505,7 @@ class PurchaseController extends Controller
             $purchases = $request->input('purchases');
 
             $this->productUtil->createOrUpdatePurchaseLines($transaction, $purchases, $currency_details, $enable_product_editing);
+            app(\App\Utils\SalesOrderFulfillmentUtil::class)->allocateReceivedPurchase($transaction->fresh(['purchase_lines.purchase_order_line'] ), $user_id);
 
             //Add Purchase payments
             $this->transactionUtil->createOrUpdatePaymentLines($transaction, $request->input('payment'));
@@ -579,10 +610,16 @@ class PurchaseController extends Controller
            ->latest()
            ->get();
 
+        $receipt_sales_orders = collect();
+        if ($purchase->type == 'purchase') {
+            $receipt_sales_orders = \App\Models\SalesOrderReceiptAllocation::where('purchase_receipt_id', $purchase->id)
+                ->with('salesOrderLine.transaction')->get()->pluck('salesOrderLine.transaction')->filter()->unique('id');
+        }
+
         $statuses = $this->productUtil->orderStatuses();
 
         return view('purchase.show')
-                ->with(compact('taxes', 'purchase', 'payment_methods', 'purchase_taxes', 'activities', 'statuses', 'purchase_order_nos', 'purchase_order_dates'));
+                ->with(compact('taxes', 'purchase', 'payment_methods', 'purchase_taxes', 'activities', 'statuses', 'purchase_order_nos', 'purchase_order_dates', 'receipt_sales_orders'));
     }
 
     /**
@@ -741,6 +778,9 @@ class PurchaseController extends Controller
 
         try {
             $transaction = Transaction::findOrFail($id);
+            if ($transaction->type == 'purchase' && \App\Models\SalesOrderReceiptAllocation::where('purchase_receipt_id', $transaction->id)->exists()) {
+                return back()->with('status', ['success' => 0, 'msg' => 'This receipt has Sales Order allocations. Release or reverse those allocations before editing the receipt.']);
+            }
 
             //Validate document size
             $request->validate([
@@ -914,6 +954,10 @@ class PurchaseController extends Controller
                                 ->where('business_id', $business_id)
                                 ->with(['purchase_lines'])
                                 ->first();
+
+                if ($transaction && $transaction->type == 'purchase' && \App\Models\SalesOrderReceiptAllocation::where('purchase_receipt_id', $transaction->id)->exists()) {
+                    return ['success' => false, 'msg' => 'This receipt has Sales Order allocations. Release or reverse those allocations before deleting the receipt.'];
+                }
 
                 //Check if lot numbers from the purchase is selected in sale
                 if (request()->session()->get('business.enable_lot_number') == 1 && $this->transactionUtil->isLotUsed($transaction)) {

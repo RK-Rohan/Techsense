@@ -892,6 +892,7 @@ class SellPosController extends Controller
             ->where('type', 'sell')
             ->with(['price_group', 'types_of_service'])
             ->findorfail($id);
+        abort_unless(empty($transaction->parent_transaction_id), 403, 'Partial invoices must be adjusted through a controlled fulfillment reversal.');
 
         $location_id = $transaction->location_id;
         $business_location = BusinessLocation::find($location_id);
@@ -1195,6 +1196,9 @@ class SellPosController extends Controller
     public function update(Request $request, $id)
     {
 
+        $existingTransaction = Transaction::where('business_id', $request->session()->get('user.business_id'))->findOrFail($id);
+        abort_unless(empty($existingTransaction->parent_transaction_id), 403, 'Partial invoices must be adjusted through a controlled fulfillment reversal.');
+
         // dd($request);
         // Get the term_select array from your request
         $termSelectArray = $request->input('term_select');
@@ -1218,6 +1222,8 @@ class SellPosController extends Controller
         }
 
         try {
+            $existingTransaction = Transaction::where('business_id', $request->session()->get('user.business_id'))->findOrFail($id);
+            abort_unless(empty($existingTransaction->parent_transaction_id), 403, 'Partial invoices must be adjusted through a controlled fulfillment reversal.');
             $input = $request->except('_token');
 
             $input['delivery_number'] = $request->input('delivery_number', $request->input('delivery_number_modal'));

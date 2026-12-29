@@ -1014,6 +1014,14 @@ class SellController extends Controller
         if ($transaction->type == 'sales_order' && !auth()->user()->can('so.update')) {
             abort(403, 'Unauthorized action.');
         }
+        abort_unless(empty($transaction->parent_transaction_id), 403, 'Partial invoices must be adjusted through a controlled fulfillment reversal.');
+        if ($transaction->type == 'sales_order' && !empty($transaction->receipt_fulfillment_enabled)) {
+            $lineIds = $transaction->sell_lines()->select('id');
+            $hasProcurement = \App\PurchaseLine::whereIn('sales_order_line_id', $lineIds)->exists();
+            $hasAllocations = \App\Models\SalesOrderReceiptAllocation::where('sales_order_id', $transaction->id)->exists();
+            $hasInvoices = Transaction::where('parent_transaction_id', $transaction->id)->exists();
+            abort_unless(!$hasProcurement && !$hasAllocations && !$hasInvoices, 403, 'A Sales Order with procurement or fulfillment history cannot be edited.');
+        }
 
         $location_id = $transaction->location_id;
         $location_printer_type = BusinessLocation::find($location_id)->receipt_printer_type;
@@ -1507,6 +1515,7 @@ class SellController extends Controller
                         //Quotation -> draft -> sale: a quotation first becomes a draft.
                         if ($row->sub_status == 'quotation') {
                             if (auth()->user()->can('sell.create') || auth()->user()->can('direct_sell.access')) {
+                                $html .= '<li><a href="' . route('sales-order.convert-quotation', [$row->id]) . '" class="convert-quotation-to-sales-order"><i class="fas fa-file-invoice"></i> Convert to Sales Order</a></li>';
                                 $html .= '<li>
                                         <a href="' . action([\App\Http\Controllers\SellPosController::class, 'convertQuotationToDraft'], [$row->id]) . '" class="convert-quotation-to-draft"><i class="fas fa-sync-alt"></i>' . __('lang_v1.convert_to_draft') . '</a>
                                     </li>';

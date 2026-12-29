@@ -282,9 +282,14 @@ class PurchaseOrderController extends Controller
         $users = config('constants.enable_contact_assign') ? User::forDropdown($business_id, false, false, false, true) : [];
 
         $common_settings = ! empty(session('business.common_settings')) ? session('business.common_settings') : [];
+        $sales_order = null;
+        if (request()->filled('sales_order_id')) {
+            $sales_order = Transaction::where('business_id', $business_id)->where('type', 'sales_order')
+                ->where('receipt_fulfillment_enabled', 1)->with('sell_lines')->findOrFail(request()->input('sales_order_id'));
+        }
 
         return view('purchase_order.create')
-            ->with(compact('taxes', 'business_locations', 'currency_details', 'customer_groups', 'types', 'shortcuts', 'bl_attributes', 'shipping_statuses', 'users', 'common_settings'));
+            ->with(compact('taxes', 'business_locations', 'currency_details', 'customer_groups', 'types', 'shortcuts', 'bl_attributes', 'shipping_statuses', 'users', 'common_settings', 'sales_order'));
     }
 
     /**
@@ -410,6 +415,30 @@ class PurchaseOrderController extends Controller
             $purchases = $request->input('purchases');
 
             $this->productUtil->createOrUpdatePurchaseLines($transaction, $purchases, $currency_details, $enable_product_editing);
+
+            // A PO opened from a Sales Order is an explicit procurement relationship.
+            // Auto-link only unambiguous product/variation lines; ambiguous duplicates remain unlinked.
+            if ($request->filled('sales_order_id')) {
+                $salesOrder = Transaction::where('business_id', $business_id)->where('type', 'sales_order')
+                    ->where('receipt_fulfillment_enabled', 1)->lockForUpdate()->findOrFail($request->input('sales_order_id'));
+                if ((int) $salesOrder->location_id !== (int) $transaction->location_id) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['sales_order_id' => 'Purchase Order location must match the Sales Order location.']);
+                }
+                foreach ($transaction->purchase_lines as $poLine) {
+                    $matches = $salesOrder->sell_lines->filter(function ($soLine) use ($poLine) {
+                        return (int) $soLine->product_id === (int) $poLine->product_id && (int) $soLine->variation_id === (int) $poLine->variation_id;
+                    });
+                    if ($matches->count() !== 1) {
+                        continue;
+                    }
+                    $soLine = $matches->first();
+                    $alreadyPurchased = (float) PurchaseLine::where('sales_order_line_id', $soLine->id)->sum('quantity');
+                    if ($alreadyPurchased + (float) $poLine->quantity <= (float) $soLine->quantity + 0.00001) {
+                        $poLine->sales_order_line_id = $soLine->id;
+                        $poLine->save();
+                    }
+                }
+            }
 
             if (! empty($transaction->purchase_requisition_ids)) {
                 $this->transactionUtil->updatePurchaseOrderStatus($transaction->purchase_requisition_ids);

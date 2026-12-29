@@ -11,6 +11,18 @@
                 <br>
                 <small class="text-muted" style="white-space: nowrap;">@lang('report.current_stock'): @if(!empty($variation->variation_location_details->first())) {{@num_format($variation->variation_location_details->first()->qty_available)}} @else 0 @endif {{ $product->unit->short_name }}</small>
             @endif
+            @if(!empty($purchase_order_line))
+                @php
+                    $po_pending_quantity = max(0, (float) $purchase_order_line->quantity - (float) $purchase_order_line->po_quantity_purchased);
+                    $po_receipt_status = $po_pending_quantity <= 0.00001 ? 'Fully Received' : ((float) $purchase_order_line->po_quantity_purchased > 0 ? 'Partially Received' : 'Pending');
+                @endphp
+                <br><small class="text-muted">
+                    Ordered: {{ @format_quantity($purchase_order_line->quantity) }}
+                    · Previously received: {{ @format_quantity($purchase_order_line->po_quantity_purchased) }}
+                    · Pending: {{ @format_quantity($po_pending_quantity) }}
+                    · <span class="label {{ $po_pending_quantity <= 0.00001 ? 'bg-green' : ((float) $purchase_order_line->po_quantity_purchased > 0 ? 'bg-yellow' : 'bg-gray') }}">{{ $po_receipt_status }}</span>
+                </small>
+            @endif
             
         </td>
         <td>
@@ -33,7 +45,7 @@
                 $currency_precision = session('business.currency_precision', 2);
                 $quantity_precision = session('business.quantity_precision', 2);
 
-                $quantity_value = !empty($purchase_order_line) ? $purchase_order_line->quantity : 1;
+                $quantity_value = !empty($purchase_order_line) ? $purchase_order_line->quantity - $purchase_order_line->po_quantity_purchased : 1;
 
                 $quantity_value = !empty($purchase_requisition_line) ? $purchase_requisition_line->quantity - $purchase_requisition_line->po_quantity_purchased : $quantity_value;
                 $max_quantity = !empty($purchase_order_line) ? $purchase_order_line->quantity - $purchase_order_line->po_quantity_purchased : 0;

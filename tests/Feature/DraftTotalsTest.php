@@ -22,10 +22,11 @@ class DraftTotalsTest extends TestCase
         DB::connection()->getPdo()->sqliteCreateFunction('CONCAT', fn (...$parts) => implode('', $parts));
 
         DB::statement('CREATE TABLE contacts (id INTEGER, name TEXT, mobile TEXT, supplier_business_name TEXT)');
+        DB::statement('CREATE TABLE contact_persons (id INTEGER, contact_id INTEGER, name TEXT, mobile TEXT, sort_order INTEGER)');
         DB::statement('CREATE TABLE users (id INTEGER, surname TEXT, first_name TEXT, last_name TEXT)');
         DB::statement('CREATE TABLE business_locations (id INTEGER, name TEXT)');
         DB::statement('CREATE TABLE transaction_sell_lines (id INTEGER, transaction_id INTEGER, parent_sell_line_id INTEGER, quantity REAL)');
-        DB::statement('CREATE TABLE transactions (id INTEGER, business_id INTEGER, contact_id INTEGER, created_by INTEGER, location_id INTEGER, type TEXT, status TEXT, sub_status TEXT, final_total REAL, transaction_date TEXT, invoice_no TEXT, custom_field_1 TEXT, custom_field_2 TEXT, is_direct_sale INTEGER, is_export INTEGER)');
+        DB::statement('CREATE TABLE transactions (id INTEGER, business_id INTEGER, contact_id INTEGER, created_by INTEGER, location_id INTEGER, type TEXT, status TEXT, sub_status TEXT, final_total REAL, transaction_date TEXT, invoice_no TEXT, custom_field_1 TEXT, custom_field_2 TEXT, contact_person_mobile TEXT, is_direct_sale INTEGER, is_export INTEGER)');
 
         DB::table('contacts')->insert([
             ['id' => 1, 'name' => 'Alpha', 'mobile' => '', 'supplier_business_name' => ''],

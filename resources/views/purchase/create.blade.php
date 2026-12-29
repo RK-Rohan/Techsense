@@ -43,7 +43,7 @@
 						<span class="input-group-addon">
 							<i class="fa fa-user"></i>
 						</span>
-						{!! Form::select('contact_id', [], null, ['class' => 'form-control', 'placeholder' => __('messages.please_select'), 'required', 'id' => 'supplier_id']); !!}
+						{!! Form::select('contact_id', $selected_supplier_options ?? [], $selected_purchase_order->contact_id ?? null, ['class' => 'form-control', 'placeholder' => __('messages.please_select'), 'required', 'id' => 'supplier_id']); !!}
 						<span class="input-group-btn">
 							<button type="button" class="btn btn-default bg-white btn-flat add_new_supplier" data-name=""><i class="fa fa-plus-circle text-primary fa-lg"></i></button>
 						</span>
@@ -92,7 +92,7 @@
 				<div class="form-group">
 					{!! Form::label('location_id', __('purchase.business_location').':*') !!}
 					@show_tooltip(__('tooltip.purchase_location'))
-					{!! Form::select('location_id', $business_locations, $default_location, ['class' => 'form-control select2', 'placeholder' => __('messages.please_select'), 'required'], $bl_attributes); !!}
+					{!! Form::select('location_id', $business_locations, $purchase_order_location_id ?? $default_location, ['class' => 'form-control select2', 'placeholder' => __('messages.please_select'), 'required'], $bl_attributes); !!}
 				</div>
 			</div>
 
@@ -288,7 +288,7 @@
 			<div class="col-sm-3">
 				<div class="form-group">
 					{!! Form::label('purchase_order_ids', __('lang_v1.purchase_order').':') !!}
-					{!! Form::select('purchase_order_ids[]', [], null, ['class' => 'form-control select2', 'multiple', 'id' => 'purchase_order_ids']); !!}
+					{!! Form::select('purchase_order_ids[]', $selected_purchase_order_options ?? [], $selected_purchase_order ? [$selected_purchase_order->id] : null, ['class' => 'form-control select2', 'multiple', 'id' => 'purchase_order_ids']); !!}
 				</div>
 			</div>
 		</div>
@@ -359,7 +359,7 @@
 								<th><i class="fa fa-trash" aria-hidden="true"></i></th>
 							</tr>
 						</thead>
-						<tbody></tbody>
+						<tbody>{!! $purchase_order_lines_html ?? '' !!}</tbody>
 					</table>
 				</div>
 				<hr/>

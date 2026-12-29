@@ -3398,6 +3398,13 @@ class TransactionUtil extends Util
             }
 
             $qty_sum_query = $this->get_pl_quantity_sum_string('PL');
+            $fulfillment_line_id = null;
+            if (!empty($line->so_line_id)) {
+                $source_line = TransactionSellLine::whereKey($line->so_line_id)->first();
+                if ($source_line && Transaction::whereKey($source_line->transaction_id)->where('receipt_fulfillment_enabled', 1)->exists()) {
+                    $fulfillment_line_id = $source_line->id;
+                }
+            }
 
             //Get purchase lines, only for products with enable stock.
             $query = Transaction::join('purchase_lines AS PL', 'transactions.id', '=', 'PL.transaction_id')
@@ -3413,6 +3420,15 @@ class TransactionUtil extends Util
                 ->whereRaw("( $qty_sum_query ) < PL.quantity")
                 ->where('PL.product_id', $line->product_id)
                 ->where('PL.variation_id', $line->variation_id);
+
+            if (!empty($fulfillment_line_id)) {
+                $query->whereExists(function ($allocationQuery) use ($fulfillment_line_id) {
+                    $allocationQuery->select(DB::raw(1))->from('sales_order_receipt_allocations as SORA')
+                        ->whereColumn('SORA.purchase_receipt_line_id', 'PL.id')
+                        ->where('SORA.sales_order_line_id', $fulfillment_line_id)
+                        ->where('SORA.invoiced_quantity', '>', 0);
+                });
+            }
 
             //If product expiry is enabled then check for on expiry conditions
             if ($stop_selling_expired && empty($purchase_line_id)) {
@@ -3449,7 +3465,20 @@ class TransactionUtil extends Util
                 'PL.quantity_returned as quantity_returned',
                 'PL.mfg_quantity_used as mfg_quantity_used',
                 'transactions.invoice_no'
-            )->get();
+            )->lockForUpdate()->get();
+
+            // Keep receipt quantity reserved from ordinary sales. A fulfillment invoice can use
+            // its own allocation, while reservations belonging to other orders stay unavailable.
+            foreach ($rows as $row) {
+                $reservationQuery = DB::table('sales_order_receipt_allocations')
+                    ->where('purchase_receipt_line_id', $row->purchase_lines_id)
+                    ->whereColumn('allocated_quantity', '>', 'invoiced_quantity');
+                if (!empty($fulfillment_line_id)) {
+                    $reservationQuery->where('sales_order_line_id', '!=', $fulfillment_line_id);
+                }
+                $reserved = (float) $reservationQuery->sum(DB::raw('allocated_quantity - invoiced_quantity'));
+                $row->quantity_available = max(0, (float) $row->quantity_available - $reserved);
+            }
 
             $purchase_sell_map = [];
 
@@ -5003,6 +5032,14 @@ class TransactionUtil extends Util
             ->first();
 
         if (!empty($transaction)) {
+            if (!empty($transaction->parent_transaction_id) ||
+                ($transaction->type == 'sales_order' && (Transaction::where('parent_transaction_id', $transaction->id)->exists() ||
+                    \App\Models\SalesOrderReceiptAllocation::where('sales_order_id', $transaction->id)->exists()))) {
+                return [
+                    'success' => false,
+                    'msg' => 'This Sales Order or partial invoice has fulfillment history. Use the controlled return or reversal workflow instead of deleting it.',
+                ];
+            }
             $log_properities = [
                 'id' => $transaction->id,
                 'invoice_no' => $transaction->invoice_no,
@@ -6610,7 +6647,20 @@ class TransactionUtil extends Util
             $total_received = $sales_order->sell_lines->sum('so_quantity_invoiced');
 
             $status = $total_received == 0 ? 'ordered' : 'partial';
-            if ($total_ordered == $total_received) {
+            $allDelivered = true;
+            if (!empty($sales_order->receipt_fulfillment_enabled)) {
+                foreach ($sales_order->sell_lines as $salesOrderLine) {
+                    $delivered = (float) DB::table('sales_order_deliveries')
+                        ->where('sales_order_id', $sales_order->id)
+                        ->whereIn('invoice_line_id', TransactionSellLine::where('so_line_id', $salesOrderLine->id)->select('id'))
+                        ->sum('quantity');
+                    if ($delivered + 0.00001 < (float) $salesOrderLine->quantity) {
+                        $allDelivered = false;
+                        break;
+                    }
+                }
+            }
+            if ($total_ordered == $total_received && $allDelivered) {
                 $status = 'completed';
             }
             $sales_order->status = $status;
