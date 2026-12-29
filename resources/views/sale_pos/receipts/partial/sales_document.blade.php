@@ -73,7 +73,6 @@
                 </table>
             </td>
             <td style="width:40%;"><table class="quotation-totals">
-                <tr><th>Items Total:</th><td>{{ $receipt_details->items_subtotal }}</td></tr>
                 <tr><th>{!! $receipt_details->subtotal_label !!}</th><td>{{ $receipt_details->subtotal }}</td></tr>
                 @if(!empty($receipt_details->discount))<tr><th>{!! $receipt_details->discount_label !!}</th><td>(-) {{ $receipt_details->discount }}</td></tr>@endif
                 @if(!empty($receipt_details->tax))<tr><th>{!! $receipt_details->tax_label !!}</th><td>(+) {{ $receipt_details->tax }}</td></tr>@endif
