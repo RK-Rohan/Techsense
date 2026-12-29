@@ -411,6 +411,9 @@ class PurchaseController extends Controller
                 ->with(['contact', 'purchase_lines', 'purchase_lines.variations', 'purchase_lines.product', 'purchase_lines.product.unit', 'purchase_lines.variations.product_variation'])
                 ->findOrFail(request()->input('purchase_order_id'));
 
+            //A purchase created from the PO's receive action records received stock.
+            $default_purchase_status = 'received';
+
             $selected_supplier_options = Contact::suppliersDropdown($business_id, false)->only([$selected_purchase_order->contact_id]);
             $selected_purchase_order_options = [$selected_purchase_order->id => $selected_purchase_order->ref_no];
             $purchase_order_location_id = $selected_purchase_order->location_id;
