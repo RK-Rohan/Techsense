@@ -26,6 +26,8 @@ class SalesOrderFulfillmentUtil
                 })
                 ->lockForUpdate()->findOrFail($source->id);
 
+            $source->loadMissing(['sell_lines', 'tcTransactions']);
+
             $existing = Transaction::where('business_id', $source->business_id)
                 ->where('type', 'sales_order')
                 ->where(function ($query) use ($source) {
@@ -142,7 +144,7 @@ class SalesOrderFulfillmentUtil
     public function quantitiesForOrder(Transaction $order)
     {
         $lines = $order->sell_lines()->whereNull('parent_sell_line_id')->with(['product.unit', 'variations'])->get();
-        return $lines->map(function ($line) {
+        return $lines->map(function ($line) use ($order) {
             $allocated = (float) SalesOrderReceiptAllocation::where('sales_order_line_id', $line->id)->sum('allocated_quantity');
             $consumed = (float) SalesOrderReceiptAllocation::where('sales_order_line_id', $line->id)->sum('invoiced_quantity');
             $invoiced = (float) $line->so_quantity_invoiced;

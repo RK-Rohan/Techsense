@@ -1250,6 +1250,17 @@ class SellController extends Controller
             $statuses['sales_order'] = __('lang_v1.sales_order');
         }
 
+        $convertedSalesOrder = $transaction->type === 'sell'
+            ? Transaction::where('business_id', $business_id)->where('type', 'sales_order')
+                ->where(function ($query) use ($transaction) {
+                    $query->where('source_transaction_id', $transaction->id)
+                        ->orWhere('source_quotation_id', $transaction->id);
+                })->first()
+            : null;
+        if ($convertedSalesOrder) {
+            $statuses = ['sales_order' => __('lang_v1.sales_order')];
+        }
+
         $is_order_request_enabled = false;
         $is_crm = $this->moduleUtil->isModuleInstalled('Crm');
         if ($is_crm) {
