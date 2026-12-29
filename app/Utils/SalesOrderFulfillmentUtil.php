@@ -62,7 +62,9 @@ class SalesOrderFulfillmentUtil
             }
 
             foreach ($source->tcTransactions as $term) {
-                $order->tcTransactions()->create(['tc_id' => $term->tc_id]);
+                $copiedTerm = $order->tcTransactions()->make();
+                $copiedTerm->tc_id = $term->tc_id;
+                $copiedTerm->save();
             }
 
             return $order;
