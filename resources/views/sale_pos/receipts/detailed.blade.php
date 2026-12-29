@@ -485,7 +485,7 @@
 							@endif
 						</td>
 						<td class="text-right">
-							{{$line['tax']}} {{$line['tax_name']}}
+							{{$line['line_tax_total']}} {{$line['tax_name']}}
 						</td>
 						<td class="text-right">
 							{{$line['unit_price_inc_tax']}}
@@ -607,6 +607,7 @@
 						</td>
 					</tr>
 				@endif
+				@include('sale_pos.receipts.partial.tax_breakdown_rows')
 				<tr >
 					<td style="width:50%">
 						{!! $receipt_details->subtotal_label !!}

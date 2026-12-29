@@ -32,10 +32,10 @@
         <thead><tr>
             <th style="width:4%;">SL.</th>
             <th style="width:{{ $is_challan ? 22 : 12 }}%;">Part/Model<br>Number</th>
-            <th style="width:{{ $is_challan ? 54 : 38 }}%;">Item Name &amp; Description</th>
+            <th style="width:{{ $is_challan ? 54 : 34 }}%;">Item Name &amp; Description</th>
             <th style="width:{{ $is_challan ? 10 : 7 }}%;">Unit</th>
             <th style="width:{{ $is_challan ? 10 : 7 }}%;">Qty</th>
-            @unless($is_challan)<th style="width:15%;">Unit Price (TK)</th><th style="width:17%;">Total Price (TK)</th>@endunless
+            @unless($is_challan)<th style="width:8%;">Tax</th><th style="width:14%;">Unit Price (TK)</th><th style="width:15%;">Total Price (TK)</th>@endunless
         </tr></thead>
         <tbody>
         @forelse($receipt_details->lines as $line)
@@ -49,16 +49,16 @@
                     @if($formatted_description !== '')<div class="product-description">{!! $formatted_description !!}</div>@endif
                 </td>
                 <td class="quotation-center">{{ $line['units'] ?? '' }}</td><td class="quotation-center">{{ $line['quantity'] }}</td>
-                @unless($is_challan)<td class="quotation-right">{{ $line['unit_price_inc_tax'] }}</td><td class="quotation-right">{{ $line['line_total'] }}</td>@endunless
+                @unless($is_challan)<td class="quotation-right">{{ $line['line_tax_total'] ?? '0.00' }}</td><td class="quotation-right">{{ $line['unit_price_inc_tax'] }}</td><td class="quotation-right">{{ $line['line_total'] }}</td>@endunless
             </tr>
             @foreach($line['modifiers'] ?? [] as $modifier)
                 <tr><td></td><td>{{ $modifier['sub_sku'] ?? '' }}</td><td>{{ $modifier['name'] }} {{ $modifier['variation'] ?? '' }}
                     @if(!empty($modifier['sell_line_note']))<div>{!! sanitizeEditorHtmlForPdf($modifier['sell_line_note']) !!}</div>@endif
                 </td><td class="quotation-center">{{ $modifier['units'] ?? '' }}</td><td class="quotation-center">{{ $modifier['quantity'] }}</td>
-                @unless($is_challan)<td class="quotation-right">{{ $modifier['unit_price_inc_tax'] }}</td><td class="quotation-right">{{ $modifier['line_total'] }}</td>@endunless</tr>
+                @unless($is_challan)<td class="quotation-right">0.00</td><td class="quotation-right">{{ $modifier['unit_price_inc_tax'] }}</td><td class="quotation-right">{{ $modifier['line_total'] }}</td>@endunless</tr>
             @endforeach
         @empty
-            <tr><td colspan="{{ $is_challan ? 5 : 7 }}">&nbsp;</td></tr>
+            <tr><td colspan="{{ $is_challan ? 5 : 8 }}">&nbsp;</td></tr>
         @endforelse
         </tbody>
     </table>
@@ -73,6 +73,8 @@
                 </table>
             </td>
             <td style="width:40%;"><table class="quotation-totals">
+                <tr><th>Items Total:</th><td>{{ $receipt_details->items_subtotal }}</td></tr>
+                @if(!empty($receipt_details->item_tax_amount))<tr><th>{!! $receipt_details->item_tax_label !!}</th><td>(+) {{ $receipt_details->item_tax_amount }}</td></tr>@endif
                 <tr><th>{!! $receipt_details->subtotal_label !!}</th><td>{{ $receipt_details->subtotal }}</td></tr>
                 @if(!empty($receipt_details->discount))<tr><th>{!! $receipt_details->discount_label !!}</th><td>(-) {{ $receipt_details->discount }}</td></tr>@endif
                 @if(!empty($receipt_details->tax))<tr><th>{!! $receipt_details->tax_label !!}</th><td>(+) {{ $receipt_details->tax }}</td></tr>@endif

@@ -510,7 +510,19 @@ $title = $transaction->type == 'sales_order' ? __('lang_v1.edit_sales_order') : 
 			<div class="clearfix"></div>
 			<div class="col-md-4 @if($transaction->type == 'sales_order') hide @endif">
 				<div class="form-group">
-					{!! Form::label('tax_rate_id', __('sale.order_tax') . ':*' ) !!}
+					@php
+					$item_tax_rates = $taxes['tax_rates'];
+					if ($item_tax_rate_selection === 'existing') {
+						$item_tax_rates = $item_tax_rates->prepend('Keep existing item tax rates', 'existing');
+					}
+					@endphp
+					{!! Form::label('item_tax_rate_id', 'Tax (%):') !!}
+					{!! Form::select('item_tax_rate_id', $item_tax_rates, $item_tax_rate_selection, ['placeholder' => '0% / No Tax', 'class' => 'form-control', 'id' => 'item_tax_rate_id'], $taxes['attributes']); !!}
+				</div>
+			</div>
+			<div class="col-md-4 @if($transaction->type == 'sales_order') hide @endif">
+				<div class="form-group">
+					{!! Form::label('tax_rate_id', 'VAT (%):') !!}
 					<div class="input-group">
 						<span class="input-group-addon">
 							<i class="fa fa-info"></i>
@@ -521,8 +533,12 @@ $title = $transaction->type == 'sales_order' ? __('lang_v1.edit_sales_order') : 
 					</div>
 				</div>
 			</div>
-			<div class="col-md-4 col-md-offset-4 @if($transaction->type == 'sales_order') hide @endif">
-				<b>@lang( 'sale.order_tax' ):</b>(+)
+			<div class="col-md-4 @if($transaction->type == 'sales_order') hide @endif">
+				<b>Item Tax:</b>(+)
+				<span class="display_currency" id="item_tax_amount">{{$transaction->item_tax_amount ?? 0}}</span>
+			</div>
+			<div class="col-md-4 @if($transaction->type == 'sales_order') hide @endif">
+				<b>VAT:</b>(+)
 				<span class="display_currency" id="order_tax">{{$transaction->tax_amount}}</span>
 			</div>
 			<div class="col-md-12">

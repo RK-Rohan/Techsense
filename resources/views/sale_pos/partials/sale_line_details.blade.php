@@ -102,9 +102,9 @@
             </td>
             <td>
                 @if(!empty($for_ledger))
-                    @format_currency($sell_line->item_tax)
+                    @format_currency($sell_line->item_tax * $sell_line->quantity)
                 @else
-                    <span class="display_currency" data-currency_symbol="true">{{ $sell_line->item_tax }}</span> 
+                    <span class="display_currency" data-currency_symbol="true">{{ $sell_line->item_tax * $sell_line->quantity }}</span>
                 @endif
                 @if(!empty($taxes[$sell_line->tax_id]))
                 ( {{ $taxes[$sell_line->tax_id]}} )

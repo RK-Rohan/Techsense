@@ -269,6 +269,7 @@
 	<div class="col-md-6 invoice-col width-50">
 		<table class="table-no-side-cell-border table-no-top-cell-border width-100">
 			<tbody>
+				@include('sale_pos.receipts.partial.tax_breakdown_rows')
 				<tr class="color-555">
 					<td style="width:50%">
 						{!! $receipt_details->subtotal_label !!}

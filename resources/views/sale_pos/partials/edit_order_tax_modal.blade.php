@@ -4,13 +4,13 @@
 		<div class="modal-content">
 			<div class="modal-header">
 				<button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
-				<h4 class="modal-title">@lang('sale.edit_order_tax')</h4>
+				<h4 class="modal-title">Edit VAT (%)</h4>
 			</div>
 			<div class="modal-body">
 				<div class="row">
 					<div class="col-md-6">
 				        <div class="form-group">
-				            {!! Form::label('order_tax_modal', __('sale.order_tax') . ':*' ) !!}
+				            {!! Form::label('order_tax_modal', 'VAT (%):') !!}
 				            <div class="input-group">
 				                <span class="input-group-addon">
 				                    <i class="fa fa-info"></i>

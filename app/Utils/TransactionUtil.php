@@ -101,6 +101,8 @@ class TransactionUtil extends Util
             'discount_type' => !empty($input['discount_type']) ? $input['discount_type'] : null,
             'discount_amount' => $uf_data ? $this->num_uf($input['discount_amount']) : $input['discount_amount'],
             'tax_amount' => $invoice_total['tax'],
+            'item_tax_rate_id' => !empty($input['item_tax_rate_id']) ? $input['item_tax_rate_id'] : null,
+            'item_tax_amount' => $invoice_total['item_tax_amount'] ?? 0,
             'final_total' => $final_total,
             'additional_notes' => !empty($input['sale_note']) ? $input['sale_note'] : null,
             'staff_note' => !empty($input['staff_note']) ? $input['staff_note'] : null,
@@ -364,6 +366,8 @@ class TransactionUtil extends Util
             'discount_type' => $input['discount_type'],
             'discount_amount' => $uf_data ? $this->num_uf($input['discount_amount']) : $input['discount_amount'],
             'tax_amount' => $invoice_total['tax'],
+            'item_tax_rate_id' => $input['item_tax_rate_id'] ?? $transaction->item_tax_rate_id,
+            'item_tax_amount' => $invoice_total['item_tax_amount'] ?? $transaction->item_tax_amount ?? 0,
             'final_total' => $final_total,
             'document' => isset($input['document']) ? $input['document'] : $transaction->document,
             'source' => isset($input['source']) ? $input['source'] : $transaction->source,
@@ -1633,6 +1637,17 @@ class TransactionUtil extends Util
         $output['subtotal_label'] = $il->sub_total_label . ':';
         $output['subtotal'] = ($transaction->total_before_tax != 0) ? $this->num_f($transaction->total_before_tax, $show_currency, $business_details) : 0;
         $output['subtotal_unformatted'] = ($transaction->total_before_tax != 0) ? $transaction->total_before_tax : 0;
+        $item_tax_amount = (float) ($transaction->item_tax_amount ?? 0);
+        if ($item_tax_amount == 0.0) {
+            $item_tax_amount = (float) TransactionSellLine::where('transaction_id', $transaction->id)
+                ->whereNull('parent_sell_line_id')
+                ->selectRaw('COALESCE(SUM(quantity * item_tax), 0) as item_tax_amount')
+                ->value('item_tax_amount');
+        }
+        $output['items_subtotal'] = $this->num_f(max(0, $transaction->total_before_tax - $item_tax_amount), $show_currency, $business_details);
+        $output['item_tax_amount'] = $item_tax_amount != 0 ? $this->num_f($item_tax_amount, $show_currency, $business_details) : 0;
+        $item_tax_rate = !empty($transaction->item_tax_rate_id) ? TaxRate::find($transaction->item_tax_rate_id) : null;
+        $output['item_tax_label'] = 'Item Tax' . (!empty($item_tax_rate) ? ' (' . rtrim(rtrim(number_format((float) $item_tax_rate->amount, 2, '.', ''), '0'), '.') . '%)' : '') . ':';
 
         //round off
         $output['round_off_label'] = !empty($il->round_off_label) ? $il->round_off_label . ':' : __('lang_v1.round_off') . ':';
@@ -1672,22 +1687,13 @@ class TransactionUtil extends Util
 
         //Order Tax
         $tax = $transaction->tax;
-        $output['tax_label'] = $invoice_layout->tax_label;
-        $output['line_tax_label'] = $invoice_layout->tax_label;
+        $output['tax_label'] = 'VAT';
+        $output['line_tax_label'] = 'VAT';
         if (!empty($tax)) {
-            $label_suffix = '';
-            $tax_name = !empty($tax->name) ? $tax->name : '';
-            if ($tax_name !== '') {
-                $label_suffix .= ' (' . $tax_name . ')';
-            }
             if (isset($tax->amount)) {
                 $percent = rtrim(rtrim(number_format((float) $tax->amount, 2, '.', ''), '0'), '.');
-                // Append percentage only if it's not already present in the tax name
-                if (strpos($tax_name, '%') === false) {
-                    $label_suffix .= ' (' . $percent . '%)';
-                }
+                $output['tax_label'] .= ' (' . $percent . '%)';
             }
-            $output['tax_label'] .= $label_suffix;
         }
         $output['tax_label'] .= ':';
         $output['tax'] = ($transaction->tax_amount != 0) ? $this->num_f($transaction->tax_amount, $show_currency, $business_details) : 0;
@@ -2178,6 +2184,9 @@ class TransactionUtil extends Util
                 'tax' => $this->num_f($line->item_tax, false, $business_details),
                 'tax_id' => $line->tax_id,
                 'tax_unformatted' => $line->item_tax,
+                'line_tax_total' => $this->num_f($line->item_tax * $line->quantity, false, $business_details),
+                'line_tax_total_uf' => $line->item_tax * $line->quantity,
+                'line_base_total' => $this->num_f(($line->unit_price_inc_tax - $line->item_tax) * $line->quantity, false, $business_details),
                 'tax_name' => !empty($tax_details) ? $tax_details->name : null,
                 'tax_percent' => !empty($tax_details) ? $tax_details->amount : null,
 

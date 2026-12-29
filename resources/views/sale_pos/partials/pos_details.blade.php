@@ -53,7 +53,7 @@
 
 								<span class="@if($pos_settings['disable_order_tax'] != 0) hide @endif">
 
-								<b>@lang('sale.order_tax')(+): @show_tooltip(__('tooltip.sale_tax'))</b>
+								<b>VAT (%)(+): @show_tooltip(__('tooltip.sale_tax'))</b>
 								<br/>
 								<i class="fas fa-pen cursor-pointer" title="@lang('sale.edit_order_tax')" aria-hidden="true" data-toggle="modal" data-target="#posEditOrderTaxModal" id="pos-edit-tax" ></i> 
 								<span id="order_tax">
@@ -75,6 +75,18 @@
 								</span>
 							</div>
 							
+							<div class="{{$col}} col-xs-6 d-inline-table">
+								@php
+								$item_tax_rate_selection = $item_tax_rate_selection ?? ($transaction->item_tax_rate_id ?? null);
+								$item_tax_rates = $taxes['tax_rates'];
+								if ($item_tax_rate_selection === 'existing') {
+									$item_tax_rates = $item_tax_rates->prepend('Keep existing item tax rates', 'existing');
+								}
+								@endphp
+								<b>Tax (%):</b><br/>
+								{!! Form::select('item_tax_rate_id', $item_tax_rates, $item_tax_rate_selection, ['placeholder' => '0% / No Tax', 'class' => 'form-control', 'id' => 'item_tax_rate_id'], $taxes['attributes']); !!}
+								<small>Item Tax: <span id="item_tax_amount">{{$transaction->item_tax_amount ?? 0}}</span></small>
+							</div>
 							<!-- shipping -->
 							<div class="{{$col}} col-xs-6 d-inline-table">
 

@@ -650,9 +650,15 @@ $title = __('lang_v1.sales_order');
 			<div class="clearfix"></div>
 
 			<div class="clearfix"></div>
-			<div class="col-md-4  @if($sale_type == 'sales_order') hide @endif">
+			<div class="col-md-4 @if($sale_type == 'sales_order') hide @endif">
 				<div class="form-group">
-					{!! Form::label('tax_rate_id', __('sale.order_tax') . ':*' ) !!}
+					{!! Form::label('item_tax_rate_id', 'Tax (%):') !!}
+					{!! Form::select('item_tax_rate_id', $taxes['tax_rates'], null, ['placeholder' => '0% / No Tax', 'class' => 'form-control', 'id' => 'item_tax_rate_id'], $taxes['attributes']); !!}
+				</div>
+			</div>
+			<div class="col-md-4 @if($sale_type == 'sales_order') hide @endif">
+				<div class="form-group">
+					{!! Form::label('tax_rate_id', 'VAT (%):') !!}
 					<div class="input-group">
 						<span class="input-group-addon">
 							<i class="fa fa-info"></i>
@@ -663,8 +669,12 @@ $title = __('lang_v1.sales_order');
 					</div>
 				</div>
 			</div>
-			<div class="col-md-4 col-md-offset-4  @if($sale_type == 'sales_order') hide @endif">
-				<b>@lang( 'sale.order_tax' ):</b>(+)
+			<div class="col-md-4 @if($sale_type == 'sales_order') hide @endif">
+				<b>Item Tax:</b>(+)
+				<span class="display_currency" id="item_tax_amount">0</span>
+			</div>
+			<div class="col-md-4 @if($sale_type == 'sales_order') hide @endif">
+				<b>VAT:</b>(+)
 				<span class="display_currency" id="order_tax">0</span>
 			</div>
 

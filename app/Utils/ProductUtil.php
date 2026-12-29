@@ -627,6 +627,54 @@ class ProductUtil extends Util
     }
 
     /**
+     * Apply a selected item tax rate to every sale line using server-side prices.
+     * Existing-line preservation is handled by callers by skipping this method.
+     */
+    public function applyItemTaxRate($products, $tax_rate_id, $business_id, $uf_number = true)
+    {
+        if (!is_array($products)) {
+            return $products;
+        }
+
+        $tax_rate = null;
+        if (!empty($tax_rate_id)) {
+            $tax_rate = TaxRate::where('business_id', $business_id)->findOrFail($tax_rate_id);
+        }
+
+        foreach ($products as &$product) {
+            if (!array_key_exists('unit_price', $product) || !isset($product['quantity'])) {
+                continue;
+            }
+
+            $multiplier = (float) ($product['base_unit_multiplier'] ?? 1);
+            $multiplier = $multiplier > 0 ? $multiplier : 1;
+            $unit_price = $uf_number ? $this->num_uf($product['unit_price']) : (float) $product['unit_price'];
+            $unit_price_before_discount = $unit_price / $multiplier;
+            $discount_amount = !empty($product['line_discount_amount'])
+                ? ($uf_number ? $this->num_uf($product['line_discount_amount']) : (float) $product['line_discount_amount'])
+                : 0;
+            $discounted_unit_price = $unit_price_before_discount;
+
+            if ($discount_amount > 0 && ($product['line_discount_type'] ?? null) === 'fixed') {
+                $discounted_unit_price -= $discount_amount / $multiplier;
+            } elseif ($discount_amount > 0 && ($product['line_discount_type'] ?? null) === 'percentage') {
+                $discounted_unit_price *= (100 - $discount_amount) / 100;
+            }
+
+            $discounted_unit_price = max(0, $discounted_unit_price);
+            $rate = $tax_rate ? (float) $tax_rate->amount : 0;
+            $item_tax_per_base_unit = round($discounted_unit_price * $rate / 100, 4);
+
+            $product['tax_id'] = $tax_rate ? $tax_rate->id : null;
+            $product['item_tax'] = round($item_tax_per_base_unit * $multiplier, 4);
+            $product['unit_price_inc_tax'] = round(($discounted_unit_price + $item_tax_per_base_unit) * $multiplier, 4);
+        }
+        unset($product);
+
+        return $products;
+    }
+
+    /**
      * Calculates the total amount of invoice
      *
      * @param  array  $products
@@ -640,7 +688,7 @@ class ProductUtil extends Util
             return false;
         }
 
-        $output = ['total_before_tax' => 0, 'tax' => 0, 'discount' => 0, 'final_total' => 0];
+        $output = ['total_before_tax' => 0, 'tax' => 0, 'item_tax_amount' => 0, 'discount' => 0, 'final_total' => 0];
 
         //Sub Total
         foreach ($products as $product) {
@@ -648,6 +696,10 @@ class ProductUtil extends Util
             $quantity = $uf_number ? $this->num_uf($product['quantity']) : $product['quantity'];
 
             $output['total_before_tax'] += $quantity * $unit_price_inc_tax;
+            $item_tax = isset($product['item_tax'])
+                ? ($uf_number ? $this->num_uf($product['item_tax']) : (float) $product['item_tax'])
+                : 0;
+            $output['item_tax_amount'] += $quantity * $item_tax;
 
             //Add modifier price to total if exists
             if (! empty($product['modifier_price'])) {
@@ -671,18 +723,22 @@ class ProductUtil extends Util
             }
         }
 
+        $output['total_before_tax'] = round($output['total_before_tax'], 4);
+        $output['item_tax_amount'] = round($output['item_tax_amount'], 4);
+        $output['discount'] = round($output['discount'], 4);
+
         //Tax
         $output['tax'] = 0;
         if (! empty($tax_id)) {
             $tax_details = TaxRate::find($tax_id);
             if (! empty($tax_details)) {
                 $output['tax_id'] = $tax_id;
-                $output['tax'] = ($tax_details->amount / 100) * ($output['total_before_tax'] - $output['discount']);
+                $output['tax'] = round(($tax_details->amount / 100) * ($output['total_before_tax'] - $output['discount']), 4);
             }
         }
 
         //Calculate total
-        $output['final_total'] = $output['total_before_tax'] + $output['tax'] - $output['discount'];
+        $output['final_total'] = round($output['total_before_tax'] + $output['tax'] - $output['discount'], 4);
 
         return $output;
     }

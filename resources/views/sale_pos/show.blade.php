@@ -260,11 +260,29 @@
         </div>
       </div>
       @endif
+      @php
+        $sell_item_tax_amount = (float) ($sell->item_tax_amount ?? 0);
+        if ($sell_item_tax_amount == 0.0) {
+          $sell_item_tax_amount = (float) $sell->sell_lines->whereNull('parent_sell_line_id')->sum(function ($line) {
+            return (float) $line->quantity * (float) $line->item_tax;
+          });
+        }
+      @endphp
       <div class="col-md-6 col-sm-12 col-xs-12 @if($sell->type == 'sales_order') col-md-offset-6 @endif">
         <div class="table-responsive">
           <table class="table bg-gray">
             <tr>
-              <th>{{ __('sale.total') }}: </th>
+              <th>Items Total: </th>
+              <td></td>
+              <td><span class="display_currency pull-right" data-currency_symbol="true">{{ max(0, $sell->total_before_tax - $sell_item_tax_amount) }}</span></td>
+            </tr>
+            <tr>
+              <th>Item Tax: </th>
+              <td><b>(+)</b></td>
+              <td><span class="display_currency pull-right" data-currency_symbol="true">{{ $sell_item_tax_amount }}</span></td>
+            </tr>
+            <tr>
+              <th>Subtotal: </th>
               <td></td>
               <td><span class="display_currency pull-right" data-currency_symbol="true">{{ $sell->total_before_tax }}</span></td>
             </tr>
@@ -288,7 +306,7 @@
               </tr>
             @endif
             <tr>
-              <th>{{ __('sale.order_tax') }}:</th>
+              <th>VAT (%):</th>
               <td><b>(+)</b></td>
               <td class="text-right">
                 @if(!empty($order_taxes))

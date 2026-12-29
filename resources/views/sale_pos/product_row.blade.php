@@ -310,8 +310,7 @@ $multiplier = $value['multiplier'];
 	}
 	@endphp
 	<td class="@if(!auth()->user()->can('edit_product_price_from_sale_screen')) hide @endif">
-		{{-- Store base unit price in data-base-price and display tax-inclusive price to user --}}
-		<input type="text" name="products[{{$row_count}}][unit_price]" class="form-control pos_unit_price input_number mousetrap" value="{{@num_format($unit_price_inc_tax)}}" data-base-price="{{ $pos_unit_price }}" data-display-inc-tax="1" @if(!empty($pos_settings['enable_msp'])) data-rule-min-value="{{$unit_price_inc_tax}}" data-msg-min-value="{{__('lang_v1.minimum_selling_price_error_msg', ['price' => @num_format($unit_price_inc_tax)])}}" @endif>
+		<input type="text" name="products[{{$row_count}}][unit_price]" class="form-control pos_unit_price input_number mousetrap" value="{{@num_format($pos_unit_price)}}" @if(!empty($pos_settings['enable_msp'])) data-rule-min-value="{{$pos_unit_price}}" data-msg-min-value="{{__('lang_v1.minimum_selling_price_error_msg', ['price' => @num_format($pos_unit_price)])}}" @endif>
 
 		@if(!empty($last_sell_line))
 		<br>
@@ -321,7 +320,7 @@ $multiplier = $value['multiplier'];
 
 	<td class="text-center {{$hide_tax}}">
 		{!! Form::hidden("products[$row_count][item_tax]", @num_format($item_tax), ['class' => 'item_tax']); !!}
-
+		<span class="item_tax_display hide">{{@num_format($item_tax * $product->quantity_ordered)}}</span>
 		{!! Form::select("products[$row_count][tax_id]", $tax_dropdown['tax_rates'], $tax_id, ['placeholder' => 'Select', 'class' => 'form-control tax_id'], $tax_dropdown['attributes']); !!}
 	</td>
 

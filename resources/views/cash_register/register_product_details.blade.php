@@ -61,7 +61,7 @@
         <th>
 
           @if($details['transaction_details']->total_tax != 0)
-            @lang('sale.order_tax'): (+)
+            VAT (%): (+)
             <span class="display_currency" data-currency_symbol="true">
               {{$details['transaction_details']->total_tax}}
             </span>
@@ -148,7 +148,7 @@
         <th>
 
           @if($details['transaction_details']->total_tax != 0)
-            @lang('sale.order_tax'): (+)
+            VAT (%): (+)
             <span class="display_currency" data-currency_symbol="true">
               {{$details['transaction_details']->total_tax}}
             </span>

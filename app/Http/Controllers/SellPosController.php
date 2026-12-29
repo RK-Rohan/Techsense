@@ -385,6 +385,12 @@ class SellPosController extends Controller
                     'discount_type' => $input['discount_type'],
                     'discount_amount' => $input['discount_amount'],
                 ];
+                $input['item_tax_rate_id'] = $input['item_tax_rate_id'] ?? null;
+                $input['products'] = $this->productUtil->applyItemTaxRate(
+                    $input['products'],
+                    $input['item_tax_rate_id'],
+                    $business_id
+                );
                 $invoice_total = $this->productUtil->calculateInvoiceTotal($input['products'], $input['tax_rate_id'], $discount);
 
                 DB::beginTransaction();
@@ -1133,6 +1139,12 @@ class SellPosController extends Controller
         //Added check because $users is of no use if enable_contact_assign if false
         $users = config('constants.enable_contact_assign') ? User::forDropdown($business_id, false, false, false, true) : [];
         $only_payment = request()->segment(2) == 'payment';
+        $item_tax_rate_selection = $transaction->item_tax_rate_id;
+        if (empty($item_tax_rate_selection) && collect($sell_details)->contains(function ($line) {
+            return (float) ($line->item_tax ?? 0) > 0;
+        })) {
+            $item_tax_rate_selection = 'existing';
+        }
 
         return view('sale_pos.edit')
             ->with(compact(
@@ -1167,7 +1179,8 @@ class SellPosController extends Controller
                 'featured_products',
                 'customer_due',
                 'users',
-                'only_payment'
+                'only_payment',
+                'item_tax_rate_selection'
             ));
     }
 
@@ -1276,6 +1289,17 @@ class SellPosController extends Controller
                     'discount_type' => $input['discount_type'],
                     'discount_amount' => $input['discount_amount'],
                 ];
+                $item_tax_selection = $input['item_tax_rate_id'] ?? null;
+                if ($item_tax_selection === 'existing') {
+                    $input['item_tax_rate_id'] = $transaction_before->item_tax_rate_id;
+                } else {
+                    $input['products'] = $this->productUtil->applyItemTaxRate(
+                        $input['products'],
+                        $item_tax_selection,
+                        $business_id
+                    );
+                    $input['item_tax_rate_id'] = $item_tax_selection ?: null;
+                }
                 $invoice_total = $this->productUtil->calculateInvoiceTotal($input['products'], $input['tax_rate_id'], $discount);
 
                 if (!empty($request->input('transaction_date'))) {

@@ -157,6 +157,7 @@
 						@endif
 						{{$line['name']}} <br>
 						@if(!empty($line['brand'])) {{'Brand: '.$line['brand']}} @endif
+						@if(!empty($line['line_tax_total']))<br><small>Item Tax: {{$line['line_tax_total']}}</small>@endif
 						<!-- {{$line['product_variation']}} {{$line['variation']}} -->
 						<!-- @if(!empty($line['sub_sku'])), {{$line['sub_sku']}} @endif @if(!empty($line['brand'])), {{$line['brand']}} @endif @if(!empty($line['cat_code'])), {{$line['cat_code']}}@endif -->
 						<!-- @if(!empty($line['product_custom_fields'])), {{$line['product_custom_fields']}} @endif -->
@@ -345,6 +346,13 @@
 					</tr>
 					@endif
 					<tr>
+						<th style="width:40%">Items Total:</th>
+						<td class="text-right">{{$receipt_details->items_subtotal}}</td>
+					</tr>
+					@if(!empty($receipt_details->item_tax_amount))
+					<tr><th>{!! $receipt_details->item_tax_label !!}</th><td class="text-right">(+) {{$receipt_details->item_tax_amount}}</td></tr>
+					@endif
+					<tr>
 						<th style="width:40%">
 							{!! $receipt_details->subtotal_label !!}
 						</th>
@@ -439,7 +447,7 @@
 					<!-- Tax -->
 					@if( !empty($receipt_details->tax) )
 					<tr>
-						<th>Total VAT:</th>
+						<th>{!! $receipt_details->tax_label !!}</th>
 						<td class="text-right">
 							(+) {{$receipt_details->tax}}
 						</td>

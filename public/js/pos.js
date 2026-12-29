@@ -942,6 +942,64 @@ $(document).ready(function () {
         pos_total_row();
     });
 
+    function apply_item_tax_rate_to_row(row) {
+        var tax_select = row.find('select.tax_id');
+        if (tax_select.length === 0) {
+            return;
+        }
+
+        var tax_id = $('select#item_tax_rate_id').val();
+        if (tax_id === 'existing') {
+            row.find('.item_tax_display').removeClass('hide').text(__currency_trans_from_en(
+                __read_number(row.find('input.item_tax')) * __read_number(row.find('input.pos_quantity')),
+                false
+            ));
+            return;
+        }
+
+        tax_select.val(tax_id || '');
+        var rate = parseFloat($('select#item_tax_rate_id option:selected').data('rate')) || 0;
+        var price_input = row.find('input.pos_unit_price');
+        var base_price = __read_number(price_input);
+
+        var discounted_price = base_price;
+        var discount_type = row.find('select.row_discount_type').val();
+        var discount_amount = __read_number(row.find('input.row_discount_amount'));
+        if (discount_amount > 0 && discount_type === 'fixed') {
+            discounted_price = Math.max(0, base_price - discount_amount);
+        } else if (discount_amount > 0 && discount_type === 'percentage') {
+            discounted_price = base_price * (100 - discount_amount) / 100;
+        }
+
+        var item_tax = Math.round(discounted_price * rate * 100) / 10000;
+        var unit_price_inc_tax = discounted_price + item_tax;
+        var quantity = __read_number(row.find('input.pos_quantity'));
+        __write_number(row.find('input.item_tax'), item_tax);
+        row.find('.item_tax_display').removeClass('hide').text(__currency_trans_from_en(item_tax * quantity, false));
+        __write_number(row.find('input.pos_unit_price_inc_tax'), unit_price_inc_tax);
+        var line_total = quantity * unit_price_inc_tax;
+        __write_number(row.find('input.pos_line_total'), line_total);
+        row.find('span.pos_line_total_text').text(__currency_trans_from_en(line_total, true));
+    }
+    window.apply_item_tax_rate_to_row = apply_item_tax_rate_to_row;
+
+    function apply_item_tax_rate_to_all_rows() {
+        if (!$('select#item_tax_rate_id').length) {
+            return;
+        }
+        $('table#pos_table select.tax_id').addClass('hide');
+        $('table#pos_table tbody tr.product_row').each(function () {
+            apply_item_tax_rate_to_row($(this));
+        });
+        pos_total_row();
+    }
+
+    $(document).on('change', 'select#item_tax_rate_id', apply_item_tax_rate_to_all_rows);
+    if ($('select#item_tax_rate_id').length) {
+        $('table#pos_table select.tax_id').addClass('hide');
+        apply_item_tax_rate_to_all_rows();
+    }
+
     $(document).on('click', '.add_new_customer', function () {
         $('#customer_id').select2('close');
         var name = $(this).data('name');
@@ -1782,6 +1840,9 @@ function pos_product_row(variation_id = null, purchase_line_id = null, weighing_
                     var this_row = $('table#pos_table tbody')
                         .find('tr')
                         .last();
+                    if (typeof window.apply_item_tax_rate_to_row === 'function') {
+                        window.apply_item_tax_rate_to_row(this_row);
+                    }
                     pos_each_row(this_row);
 
                     //For initial discount if present
@@ -1906,6 +1967,12 @@ function get_subtotal() {
 }
 
 function calculate_billing_details(price_total) {
+    var item_tax_amount = 0;
+    $('table#pos_table tbody tr.product_row').each(function () {
+        item_tax_amount += __read_number($(this).find('input.item_tax')) * __read_number($(this).find('input.pos_quantity'));
+    });
+    $('span#item_tax_amount').text(__currency_trans_from_en(item_tax_amount, false));
+
     var discount = pos_discount(price_total);
     if ($('#reward_point_enabled').length) {
         total_customer_reward = $('#rp_redeemed_amount').val();

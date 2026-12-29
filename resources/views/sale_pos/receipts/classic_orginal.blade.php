@@ -476,6 +476,7 @@
 							</td>
 						</tr>
 					@endif
+					@include('sale_pos.receipts.partial.tax_breakdown_rows')
 					<tr>
 						<th style="width:70%">
 							{!! $receipt_details->subtotal_label !!}
