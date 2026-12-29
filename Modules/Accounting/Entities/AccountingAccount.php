@@ -25,7 +25,13 @@ class AccountingAccount extends Model
 
     public function getChartBalanceAttribute()
     {
-        return $this->is_control_ledger ? $this->child_accounts->sum('balance') : $this->balance;
+        if ($this->is_control_ledger) {
+            return $this->child_accounts->sum('balance');
+        }
+
+        return $this->child_accounts->isNotEmpty()
+            ? (float) $this->balance + (float) $this->child_accounts->sum('balance')
+            : $this->balance;
     }
 
     public function child_accounts()

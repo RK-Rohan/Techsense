@@ -1,0 +1,528 @@
+<?php
+
+namespace Modules\Accounting\Utils;
+
+use App\Transaction;
+use App\TransactionPayment;
+use App\Models\InvestmentTransaction;
+use App\Models\PurchaseShippingPayment;
+use Illuminate\Support\Facades\DB;
+use Modules\Accounting\Entities\AccountingAccount;
+
+/** Default operational journal rules for sales, purchases, payments and expenses. */
+class OperationalPostingService
+{
+    protected $journals;
+    protected $ledgers;
+
+    public function __construct(BalancedJournalService $journals = null, AccountingLedgerResolver $ledgers = null)
+    {
+        $this->journals = $journals ?: new BalancedJournalService();
+        $this->ledgers = $ledgers ?: new AccountingLedgerResolver();
+    }
+
+    public function sell(Transaction $transaction)
+    {
+        if ($transaction->type !== 'sell' || $transaction->status !== 'final') {
+            $this->journals->remove($transaction->business_id, 'transaction', $transaction->id, 'sales_invoice', $transaction->transaction_date ?: now(), $transaction->created_by, 'Sales is no longer final.');
+            $this->journals->remove($transaction->business_id, 'transaction', $transaction->id, 'delivery_cogs', $transaction->transaction_date ?: now(), $transaction->created_by, 'Sales is no longer final.');
+            return null;
+        }
+
+        $businessId = $transaction->business_id;
+        $customer = $this->ledgers->customer($businessId, $transaction->contact_id);
+        $revenue = $this->ledgers->byCode($businessId, '4001');
+        $vat = $this->ledgers->byCode($businessId, '2120');
+        $itemTaxAmount = round((float) ($transaction->item_tax_amount ?: $transaction->sell_lines()->whereNull('parent_sell_line_id')->selectRaw('COALESCE(SUM(quantity * item_tax), 0) as item_tax')->value('item_tax')), 4, PHP_ROUND_HALF_UP);
+        $vatAmount = round((float) $transaction->tax_amount, 4, PHP_ROUND_HALF_UP);
+        $grandTotal = round((float) $transaction->final_total, 4, PHP_ROUND_HALF_UP);
+        $discountAmount = round((float) $transaction->discount_amount, 4, PHP_ROUND_HALF_UP);
+        if ($transaction->discount_type === 'percentage') {
+            $discountAmount = round((float) $transaction->total_before_tax * $discountAmount / 100, 4, PHP_ROUND_HALF_UP);
+        }
+        $itemTaxLedger = $itemTaxAmount > 0
+            ? $this->ledgers->ensureLeafUnder($businessId, $this->ledgers->control($businessId, '2800', 'tax', 'liability'), 'Sales Tax Payable (Item Tax)')
+            : null;
+        $revenueAmount = round($grandTotal + $discountAmount - $itemTaxAmount - $vatAmount, 4, PHP_ROUND_HALF_UP);
+        if ($revenueAmount < 0) {
+            throw new \DomainException('Sales tax amounts exceed the invoice total.');
+        }
+
+        $lines = [
+            ['accounting_account_id' => $customer->id, 'amount' => $grandTotal, 'type' => 'debit', 'subledger_type' => 'customer', 'subledger_id' => $transaction->contact_id],
+            ['accounting_account_id' => $revenue->id, 'amount' => $revenueAmount, 'type' => 'credit'],
+        ];
+        if ($discountAmount > 0) {
+            $discount = $this->ledgers->byCode($businessId, '4004');
+            $lines[] = ['accounting_account_id' => $discount->id, 'amount' => $discountAmount, 'type' => 'debit'];
+        }
+        if ($itemTaxAmount > 0) {
+            $lines[] = ['accounting_account_id' => $itemTaxLedger->id, 'amount' => $itemTaxAmount, 'type' => 'credit'];
+        }
+        if ($vatAmount > 0) {
+            $lines[] = ['accounting_account_id' => $vat->id, 'amount' => $vatAmount, 'type' => 'credit'];
+        }
+
+        $journalId = $this->journals->post($businessId, 'transaction', $transaction->id, 'sales_invoice', $transaction->transaction_date ?: now(), $transaction->created_by, $lines, 'Sales invoice '.$transaction->invoice_no);
+        $this->postDeliveryCost($transaction);
+
+        return $journalId;
+    }
+
+    public function sellReturn(Transaction $transaction, $isDeleted = false)
+    {
+        $businessId = $transaction->business_id;
+        $purpose = 'sales_return';
+        if ($isDeleted) {
+            $removed = $this->journals->remove($businessId, 'transaction', $transaction->id, $purpose, $transaction->transaction_date ?: now(), $transaction->created_by, 'Sales return deleted.');
+            $this->journals->remove($businessId, 'transaction', $transaction->id, 'sales_return_cost', $transaction->transaction_date ?: now(), $transaction->created_by, 'Sales return deleted.');
+            return $removed;
+        }
+
+        $parent = $transaction->return_parent ?: Transaction::where('business_id', $businessId)->findOrFail($transaction->return_parent_id);
+        $total = round((float) $transaction->final_total, 4, PHP_ROUND_HALF_UP);
+        $ratio = (float) $parent->final_total > 0 ? min($total / (float) $parent->final_total, 1) : 0;
+        $vatAmount = round((float) $parent->tax_amount * $ratio, 4, PHP_ROUND_HALF_UP);
+        $itemTaxAmount = round((float) $parent->item_tax_amount * $ratio, 4, PHP_ROUND_HALF_UP);
+        $salesReturns = $this->ledgers->byCode($businessId, '4003');
+        $contactId = $transaction->contact_id ?: $parent->contact_id;
+        $customer = $this->ledgers->customer($businessId, $contactId);
+        $lines = [
+            ['accounting_account_id' => $salesReturns->id, 'amount' => max($total - $vatAmount - $itemTaxAmount, 0), 'type' => 'debit'],
+            ['accounting_account_id' => $customer->id, 'amount' => $total, 'type' => 'credit', 'subledger_type' => 'customer', 'subledger_id' => $contactId],
+        ];
+        if ($vatAmount > 0) {
+            $lines[] = ['accounting_account_id' => $this->ledgers->byCode($businessId, '2120')->id, 'amount' => $vatAmount, 'type' => 'debit'];
+        }
+        if ($itemTaxAmount > 0) {
+            $itemTaxLedger = $this->ledgers->ensureLeafUnder($businessId, $this->ledgers->control($businessId, '2800', 'tax', 'liability'), 'Sales Tax Payable (Item Tax)');
+            $lines[] = ['accounting_account_id' => $itemTaxLedger->id, 'amount' => $itemTaxAmount, 'type' => 'debit'];
+        }
+        $journal = $this->journals->post($businessId, 'transaction', $transaction->id, $purpose, $transaction->transaction_date ?: now(), $transaction->created_by, $lines, 'Sales return '.$transaction->invoice_no);
+
+        $this->postReturnedCost($transaction, $parent);
+        return $journal;
+    }
+
+    protected function postReturnedCost(Transaction $return, Transaction $parent)
+    {
+        $businessId = $return->business_id;
+        if (! DB::getSchemaBuilder()->hasColumn('transaction_sell_lines_purchase_lines', 'qty_returned')) {
+            return null;
+        }
+        $costs = DB::table('transaction_sell_lines_purchase_lines as tspl')
+            ->join('transaction_sell_lines as tsl', 'tsl.id', '=', 'tspl.sell_line_id')
+            ->join('purchase_lines as pl', 'pl.id', '=', 'tspl.purchase_line_id')
+            ->join('transactions as purchase', 'purchase.id', '=', 'pl.transaction_id')
+            ->where('tsl.transaction_id', $parent->id)
+            ->where('purchase.business_id', $businessId)
+            ->where('purchase.type', 'purchase')
+            ->selectRaw('COALESCE(SUM(tspl.quantity * pl.purchase_price), 0) as sold_product_cost')
+            ->selectRaw('COALESCE(SUM(tspl.quantity * (COALESCE((SELECT SUM(psa.amount) FROM purchase_shipping_allocations psa WHERE psa.transaction_id = purchase.id), purchase.shipping_charges) / NULLIF((SELECT SUM(pl2.quantity) FROM purchase_lines pl2 WHERE pl2.transaction_id = purchase.id), 0))), 0) as sold_carriage_cost')
+            ->selectRaw('COALESCE(SUM(tspl.qty_returned * pl.purchase_price), 0) as returned_product_cost')
+            ->selectRaw('COALESCE(SUM(tspl.qty_returned * (COALESCE((SELECT SUM(psa.amount) FROM purchase_shipping_allocations psa WHERE psa.transaction_id = purchase.id), purchase.shipping_charges) / NULLIF((SELECT SUM(pl2.quantity) FROM purchase_lines pl2 WHERE pl2.transaction_id = purchase.id), 0))), 0) as returned_carriage_cost')
+            ->first();
+
+        $allReturns = Transaction::where('business_id', $businessId)->where('type', 'sell_return')->where('return_parent_id', $parent->id)->get(['id', 'final_total']);
+        $allReturnTotal = (float) $allReturns->sum('final_total');
+        $ratio = $allReturnTotal > 0 ? min((float) $return->final_total / $allReturnTotal, 1) : 0;
+        $productCost = round((float) $costs->returned_product_cost * $ratio, 4, PHP_ROUND_HALF_UP);
+        $carriageCost = round((float) $costs->returned_carriage_cost * $ratio, 4, PHP_ROUND_HALF_UP);
+        $total = round($productCost + $carriageCost, 4, PHP_ROUND_HALF_UP);
+        if ($total <= 0) {
+            return $this->journals->remove($businessId, 'transaction', $return->id, 'sales_return_cost', $return->transaction_date ?: now(), $return->created_by, 'No returned delivery cost remains.');
+        }
+
+        $cogs = $this->ledgers->ensureLeafUnder($businessId, $this->ledgers->control($businessId, '5110', 'cost of goods sold', 'cost_of_goods_sold'), 'Cost of Goods Sold (Delivered)');
+        $lines = [
+            ['accounting_account_id' => $this->ledgers->byCode($businessId, '5001')->id, 'amount' => $productCost, 'type' => 'debit'],
+            ['accounting_account_id' => $this->ledgers->byCode($businessId, '5004')->id, 'amount' => $carriageCost, 'type' => 'debit'],
+            ['accounting_account_id' => $cogs->id, 'amount' => $total, 'type' => 'credit'],
+        ];
+
+        return $this->journals->post($businessId, 'transaction', $return->id, 'sales_return_cost', $return->transaction_date ?: now(), $return->created_by, $lines, 'Returned goods cost '.$return->invoice_no);
+    }
+
+    protected function postDeliveryCost(Transaction $transaction)
+    {
+        $businessId = $transaction->business_id;
+        $costs = DB::table('transaction_sell_lines_purchase_lines as tspl')
+            ->join('transaction_sell_lines as tsl', 'tsl.id', '=', 'tspl.sell_line_id')
+            ->join('purchase_lines as pl', 'pl.id', '=', 'tspl.purchase_line_id')
+            ->join('transactions as purchase', 'purchase.id', '=', 'pl.transaction_id')
+            ->where('tsl.transaction_id', $transaction->id)
+            ->where('purchase.business_id', $businessId)
+            ->where('purchase.type', 'purchase')
+            ->where('purchase.status', 'received')
+            ->selectRaw('COALESCE(SUM(tspl.quantity * pl.purchase_price), 0) as product_cost')
+            ->selectRaw('COALESCE(SUM(tspl.quantity * (COALESCE((SELECT SUM(psa.amount) FROM purchase_shipping_allocations psa WHERE psa.transaction_id = purchase.id), purchase.shipping_charges) / NULLIF((SELECT SUM(pl2.quantity) FROM purchase_lines pl2 WHERE pl2.transaction_id = purchase.id), 0))), 0) as carriage_cost')
+            ->first();
+
+        $productCost = round((float) $costs->product_cost, 4, PHP_ROUND_HALF_UP);
+        $carriageCost = round((float) $costs->carriage_cost, 4, PHP_ROUND_HALF_UP);
+        $totalCost = round($productCost + $carriageCost, 4, PHP_ROUND_HALF_UP);
+        if ($totalCost <= 0) {
+            $this->journals->remove($businessId, 'transaction', $transaction->id, 'delivery_cogs', $transaction->transaction_date ?: now(), $transaction->created_by, 'No mapped purchase cost remains.');
+            return null;
+        }
+
+        $cogsParent = $this->ledgers->control($businessId, '5110', 'cost of goods sold', 'cost_of_goods_sold');
+        $cogs = $this->ledgers->ensureLeafUnder($businessId, $cogsParent, 'Cost of Goods Sold (Delivered)');
+        $purchases = $this->ledgers->byCode($businessId, '5001');
+        $carriage = $this->ledgers->byCode($businessId, '5004');
+        $lines = [
+            ['accounting_account_id' => $cogs->id, 'amount' => $totalCost, 'type' => 'debit'],
+            ['accounting_account_id' => $purchases->id, 'amount' => $productCost, 'type' => 'credit'],
+            ['accounting_account_id' => $carriage->id, 'amount' => $carriageCost, 'type' => 'credit'],
+        ];
+
+        return $this->journals->post($businessId, 'transaction', $transaction->id, 'delivery_cogs', $transaction->transaction_date ?: now(), $transaction->created_by, $lines, 'Delivered goods cost for invoice '.$transaction->invoice_no);
+    }
+
+    public function purchase(Transaction $transaction)
+    {
+        if ($transaction->type !== 'purchase' || $transaction->status !== 'received') {
+            $this->journals->remove($transaction->business_id, 'transaction', $transaction->id, 'purchase_receipt', $transaction->transaction_date ?: now(), $transaction->created_by, 'Purchase is no longer received.');
+            return null;
+        }
+
+        $businessId = $transaction->business_id;
+        $supplier = $this->ledgers->supplier($businessId, $transaction->contact_id);
+        $purchases = $this->ledgers->byCode($businessId, '5001');
+        $inputVat = $this->ledgers->byCode($businessId, '1403');
+        $carriage = $this->ledgers->byCode($businessId, '5004');
+        $productBase = round((float) $transaction->purchase_lines()->selectRaw('COALESCE(SUM(quantity * purchase_price), 0) as product_total')->value('product_total'), 4, PHP_ROUND_HALF_UP);
+        $lineVat = round((float) $transaction->purchase_lines()->selectRaw('COALESCE(SUM(quantity * item_tax), 0) as item_tax_total')->value('item_tax_total'), 4, PHP_ROUND_HALF_UP);
+        $orderVat = round((float) $transaction->tax_amount, 4, PHP_ROUND_HALF_UP);
+
+        $allocations = DB::table('purchase_shipping_allocations')->where('transaction_id', $transaction->id)->get();
+        if ($allocations->isEmpty() && (float) $transaction->shipping_charges > 0) {
+            $shippingIds = $transaction->shipping_line_ids ?: ($transaction->shipping_line_id ? [$transaction->shipping_line_id] : []);
+            if (count($shippingIds) === 1) {
+                $allocations = collect([(object) ['shipping_line_id' => $shippingIds[0], 'amount' => $transaction->shipping_charges]]);
+            } elseif (count($shippingIds) > 1) {
+                throw new \DomainException('Allocate the purchase shipping charge to each selected carrier before posting.');
+            } else {
+                throw new \DomainException('A purchase with shipping charges requires a shipping company.');
+            }
+        }
+
+        $shippingTotal = round((float) $allocations->sum('amount'), 4, PHP_ROUND_HALF_UP);
+        if (abs($shippingTotal - (float) $transaction->shipping_charges) >= 0.00005) {
+            throw new \DomainException('Carrier allocations must equal the purchase shipping total.');
+        }
+
+        $taxTotal = round($lineVat + $orderVat, 4, PHP_ROUND_HALF_UP);
+        $advance = round((float) TransactionPayment::where('transaction_id', $transaction->id)->where('is_advance', 1)->where('is_return', 0)->sum('amount'), 4, PHP_ROUND_HALF_UP);
+        $advanceApplied = min($advance, round($productBase + $taxTotal, 4, PHP_ROUND_HALF_UP));
+        $supplierDue = round($productBase + $taxTotal - $advanceApplied, 4, PHP_ROUND_HALF_UP);
+
+        $lines = [
+            ['accounting_account_id' => $purchases->id, 'amount' => $productBase, 'type' => 'debit'],
+            ['accounting_account_id' => $inputVat->id, 'amount' => $taxTotal, 'type' => 'debit'],
+        ];
+        if ($shippingTotal > 0) {
+            $lines[] = ['accounting_account_id' => $carriage->id, 'amount' => $shippingTotal, 'type' => 'debit'];
+        }
+        if ($advanceApplied > 0) {
+            $supplierAdvanceParent = $this->ledgers->control($businessId, '1400', 'advance', 'asset');
+            $supplierAdvance = $this->ledgers->subledger($businessId, $supplierAdvanceParent, 'supplier_advance', $transaction->contact_id, $supplier->name);
+            $lines[] = ['accounting_account_id' => $supplierAdvance->id, 'amount' => $advanceApplied, 'type' => 'credit', 'subledger_type' => 'supplier', 'subledger_id' => $transaction->contact_id];
+        }
+        if ($supplierDue > 0) {
+            $lines[] = ['accounting_account_id' => $supplier->id, 'amount' => $supplierDue, 'type' => 'credit', 'subledger_type' => 'supplier', 'subledger_id' => $transaction->contact_id];
+        }
+        foreach ($allocations as $allocation) {
+            $amount = round((float) $allocation->amount, 4, PHP_ROUND_HALF_UP);
+            if ($amount <= 0) {
+                continue;
+            }
+            $carrier = $this->ledgers->carrier($businessId, $allocation->shipping_line_id);
+            $lines[] = ['accounting_account_id' => $carrier->id, 'amount' => $amount, 'type' => 'credit', 'subledger_type' => 'shipping_line', 'subledger_id' => $allocation->shipping_line_id];
+        }
+
+        $other = round((float) $transaction->final_total - $productBase - $taxTotal - $shippingTotal, 4, PHP_ROUND_HALF_UP);
+        if ($other > 0) {
+            $otherAccount = $this->ledgers->ensureLeafUnder($businessId, $this->ledgers->control($businessId, '6200', 'administrative', 'expenses'), 'Purchase Additional Charges');
+            $lines[] = ['accounting_account_id' => $otherAccount->id, 'amount' => $other, 'type' => 'debit'];
+            $lines[] = ['accounting_account_id' => $supplier->id, 'amount' => $other, 'type' => 'credit', 'subledger_type' => 'supplier', 'subledger_id' => $transaction->contact_id];
+        } elseif ($other < 0) {
+            $lines[] = ['accounting_account_id' => $purchases->id, 'amount' => abs($other), 'type' => 'credit'];
+            $lines[] = ['accounting_account_id' => $supplier->id, 'amount' => abs($other), 'type' => 'debit', 'subledger_type' => 'supplier', 'subledger_id' => $transaction->contact_id];
+        }
+
+        return $this->journals->post($businessId, 'transaction', $transaction->id, 'purchase_receipt', $transaction->transaction_date ?: now(), $transaction->created_by, $lines, 'Purchase receipt '.$transaction->ref_no);
+    }
+
+    public function purchaseReturn(Transaction $transaction, $isDeleted = false)
+    {
+        $businessId = $transaction->business_id;
+        $purpose = 'purchase_return';
+        if ($isDeleted) {
+            return $this->journals->remove($businessId, 'transaction', $transaction->id, $purpose, $transaction->transaction_date ?: now(), $transaction->created_by, 'Purchase return deleted.');
+        }
+
+        $supplier = $this->ledgers->supplier($businessId, $transaction->contact_id);
+        $purchase = $this->ledgers->byCode($businessId, '5001');
+        $inputVat = $this->ledgers->byCode($businessId, '1403');
+        $total = round((float) $transaction->final_total, 4, PHP_ROUND_HALF_UP);
+        $tax = min(round((float) $transaction->tax_amount, 4, PHP_ROUND_HALF_UP), $total);
+        $product = round($total - $tax, 4, PHP_ROUND_HALF_UP);
+        $lines = [
+            ['accounting_account_id' => $supplier->id, 'amount' => $total, 'type' => 'debit', 'subledger_type' => 'supplier', 'subledger_id' => $transaction->contact_id],
+            ['accounting_account_id' => $purchase->id, 'amount' => $product, 'type' => 'credit'],
+        ];
+        if ($tax > 0) {
+            $lines[] = ['accounting_account_id' => $inputVat->id, 'amount' => $tax, 'type' => 'credit'];
+        }
+
+        return $this->journals->post($businessId, 'transaction', $transaction->id, $purpose, $transaction->transaction_date ?: now(), $transaction->created_by, $lines, 'Purchase return '.$transaction->ref_no);
+    }
+
+    public function expense(Transaction $transaction)
+    {
+        if ($transaction->type !== 'expense' || $transaction->status !== 'final') {
+            $this->journals->remove($transaction->business_id, 'transaction', $transaction->id, 'expense', $transaction->transaction_date ?: now(), $transaction->created_by, 'Expense is no longer final.');
+            return null;
+        }
+
+        $businessId = $transaction->business_id;
+        $category = $transaction->expense_category_id ? \App\ExpenseCategory::find($transaction->expense_category_id) : null;
+        $categoryName = $category ? $category->name : 'General Expenses';
+        $expenseAccount = null;
+        if ($transaction->expense_category_id && $transaction->location_id) {
+            $location = \App\BusinessLocation::find($transaction->location_id);
+            $settings = $location && $location->accounting_default_map ? json_decode($location->accounting_default_map, true) : [];
+            $mappedId = $settings['expense_'.$transaction->expense_category_id]['deposit_to'] ?? ($settings['expense']['deposit_to'] ?? null);
+            if ($mappedId) {
+                $expenseAccount = AccountingAccount::where('business_id', $businessId)->where('id', $mappedId)->where('status', 'active')->where('is_control_ledger', false)->first();
+            }
+        }
+        if (! $expenseAccount) {
+            $expenseAccount = AccountingAccount::where('business_id', $businessId)->where('status', 'active')
+                ->where('is_control_ledger', false)
+                ->whereIn('account_primary_type', ['expenses', 'finance_costs'])
+                ->whereRaw('LOWER(name) = ?', [mb_strtolower(trim($categoryName))])->first();
+        }
+        if (! $expenseAccount) {
+            $parent = $this->ledgers->control($businessId, '6200', 'administrative', 'expenses');
+            $expenseAccount = $this->ledgers->ensureLeafUnder($businessId, $parent, $categoryName);
+        }
+
+        $payable = $this->expensePayable($businessId, $categoryName);
+        $amount = round((float) $transaction->final_total, 4, PHP_ROUND_HALF_UP);
+        $taxAmount = min(round((float) $transaction->tax_amount, 4, PHP_ROUND_HALF_UP), $amount);
+        $lines = [
+            ['accounting_account_id' => $expenseAccount->id, 'amount' => $amount - $taxAmount, 'type' => 'debit'],
+            ['accounting_account_id' => $payable->id, 'amount' => $amount, 'type' => 'credit'],
+        ];
+        if ($taxAmount > 0) {
+            $inputVat = $this->ledgers->byCode($businessId, '1403');
+            $lines[] = ['accounting_account_id' => $inputVat->id, 'amount' => $taxAmount, 'type' => 'debit'];
+        }
+
+        return $this->journals->post($businessId, 'transaction', $transaction->id, 'expense', $transaction->transaction_date ?: now(), $transaction->created_by, $lines, 'Expense '.$transaction->ref_no);
+    }
+
+    public function payment(TransactionPayment $payment)
+    {
+        $transaction = $payment->transaction;
+        $businessId = $payment->business_id ?: ($transaction ? $transaction->business_id : null);
+        if (! $businessId) {
+            return null;
+        }
+        $amount = round((float) $payment->amount, 4, PHP_ROUND_HALF_UP);
+        $isReturn = (bool) $payment->is_return;
+
+        if (! $transaction) {
+            if (! $payment->is_advance || empty($payment->payment_for)) {
+                return null;
+            }
+            $contact = \App\Contact::where('business_id', $businessId)->findOrFail($payment->payment_for);
+            $cash = $this->ledgers->cashAccount($businessId, $payment->account_id, $payment->method);
+            if ($contact->type === 'supplier') {
+                $advanceParent = $this->ledgers->control($businessId, '1400', 'advance', 'asset');
+                $advance = $this->ledgers->subledger($businessId, $advanceParent, 'supplier_advance', $contact->id, $contact->name);
+                $lines = [
+                    ['accounting_account_id' => $advance->id, 'amount' => $amount, 'type' => $isReturn ? 'credit' : 'debit', 'subledger_type' => 'supplier', 'subledger_id' => $contact->id],
+                    ['accounting_account_id' => $cash->id, 'amount' => $amount, 'type' => $isReturn ? 'debit' : 'credit'],
+                ];
+            } else {
+                $depositParent = $this->ledgers->control($businessId, '2700', 'deferred', 'liability');
+                $deposit = $this->ledgers->subledger($businessId, $depositParent, 'customer_advance', $contact->id, $contact->name);
+                $lines = [
+                    ['accounting_account_id' => $cash->id, 'amount' => $amount, 'type' => $isReturn ? 'credit' : 'debit'],
+                    ['accounting_account_id' => $deposit->id, 'amount' => $amount, 'type' => $isReturn ? 'debit' : 'credit', 'subledger_type' => 'customer', 'subledger_id' => $contact->id],
+                ];
+            }
+
+            return $this->journals->post($businessId, 'transaction_payment', $payment->id, 'advance', $payment->paid_on ?: now(), $payment->created_by, $lines, $payment->payment_ref_no ?: 'Advance '.$payment->id);
+        }
+
+        $cash = $payment->method === 'advance' ? null : $this->ledgers->cashAccount($businessId, $payment->account_id, $payment->method);
+
+        if ($transaction->type === 'sell') {
+            $receivable = $this->ledgers->customer($businessId, $transaction->contact_id);
+            $vds = round((float) $payment->vds_amount, 4, PHP_ROUND_HALF_UP);
+            $ait = round((float) $payment->ait_amount, 4, PHP_ROUND_HALF_UP);
+            if ($payment->method === 'advance') {
+                $vds = 0;
+                $ait = 0;
+            }
+            $settled = round($amount + $vds + $ait, 4, PHP_ROUND_HALF_UP);
+            if ($payment->method === 'advance') {
+                $deposit = $this->ledgers->subledger($businessId, $this->ledgers->control($businessId, '2700', 'deferred', 'liability'), 'customer_advance', $transaction->contact_id, $transaction->contact->name);
+                $lines = [
+                    ['accounting_account_id' => $deposit->id, 'amount' => $settled, 'type' => $isReturn ? 'credit' : 'debit', 'subledger_type' => 'customer', 'subledger_id' => $transaction->contact_id],
+                    ['accounting_account_id' => $receivable->id, 'amount' => $settled, 'type' => $isReturn ? 'debit' : 'credit', 'subledger_type' => 'customer', 'subledger_id' => $transaction->contact_id],
+                ];
+            } else {
+                $lines = [
+                    ['accounting_account_id' => $cash->id, 'amount' => $amount, 'type' => $isReturn ? 'credit' : 'debit'],
+                    ['accounting_account_id' => $receivable->id, 'amount' => $settled, 'type' => $isReturn ? 'debit' : 'credit', 'subledger_type' => 'customer', 'subledger_id' => $transaction->contact_id],
+                ];
+            }
+            if ($vds > 0 && $payment->method !== 'advance') {
+                $vdsParent = $this->ledgers->control($businessId, '1400', 'advance', 'asset');
+                $vdsLedger = $this->ledgers->ensureLeafUnder($businessId, $vdsParent, 'VDS Receivable');
+                $lines[] = ['accounting_account_id' => $vdsLedger->id, 'amount' => $vds, 'type' => $isReturn ? 'credit' : 'debit'];
+            }
+            if ($ait > 0 && $payment->method !== 'advance') {
+                $aitParent = $this->ledgers->control($businessId, '1400', 'advance', 'asset');
+                $aitLedger = $this->ledgers->ensureLeafUnder($businessId, $aitParent, 'AIT Receivable');
+                $lines[] = ['accounting_account_id' => $aitLedger->id, 'amount' => $ait, 'type' => $isReturn ? 'credit' : 'debit'];
+            }
+        } elseif ($transaction->type === 'purchase') {
+            $supplier = $this->ledgers->supplier($businessId, $transaction->contact_id);
+            $isAdvance = (bool) $payment->is_advance;
+            $payable = $supplier;
+            if ($isAdvance) {
+                $payable = $this->ledgers->subledger($businessId, $this->ledgers->control($businessId, '1400', 'advance', 'asset'), 'supplier_advance', $transaction->contact_id, $supplier->name);
+            }
+            if ($payment->method === 'advance') {
+                $advance = $this->ledgers->subledger($businessId, $this->ledgers->control($businessId, '1400', 'advance', 'asset'), 'supplier_advance', $transaction->contact_id, $supplier->name);
+                $lines = [
+                    ['accounting_account_id' => $supplier->id, 'amount' => $amount, 'type' => $isReturn ? 'credit' : 'debit', 'subledger_type' => 'supplier', 'subledger_id' => $transaction->contact_id],
+                    ['accounting_account_id' => $advance->id, 'amount' => $amount, 'type' => $isReturn ? 'debit' : 'credit', 'subledger_type' => 'supplier', 'subledger_id' => $transaction->contact_id],
+                ];
+            } else {
+                $lines = [
+                    ['accounting_account_id' => $payable->id, 'amount' => $amount, 'type' => $isReturn ? 'credit' : 'debit', 'subledger_type' => 'supplier', 'subledger_id' => $transaction->contact_id],
+                    ['accounting_account_id' => $cash->id, 'amount' => $amount, 'type' => $isReturn ? 'debit' : 'credit'],
+                ];
+            }
+        } elseif ($transaction->type === 'sell_return') {
+            $receivable = $this->ledgers->customer($businessId, $transaction->contact_id);
+            $lines = [
+                ['accounting_account_id' => $receivable->id, 'amount' => $amount, 'type' => $isReturn ? 'credit' : 'debit', 'subledger_type' => 'customer', 'subledger_id' => $transaction->contact_id],
+                ['accounting_account_id' => $cash->id, 'amount' => $amount, 'type' => $isReturn ? 'debit' : 'credit'],
+            ];
+        } elseif ($transaction->type === 'purchase_return') {
+            $supplier = $this->ledgers->supplier($businessId, $transaction->contact_id);
+            $lines = [
+                ['accounting_account_id' => $cash->id, 'amount' => $amount, 'type' => $isReturn ? 'credit' : 'debit'],
+                ['accounting_account_id' => $supplier->id, 'amount' => $amount, 'type' => $isReturn ? 'debit' : 'credit', 'subledger_type' => 'supplier', 'subledger_id' => $transaction->contact_id],
+            ];
+        } elseif ($transaction->type === 'expense') {
+            $category = $transaction->expense_category_id ? \App\ExpenseCategory::find($transaction->expense_category_id) : null;
+            $expense = $this->expensePayable($businessId, $category ? $category->name : 'General Expenses');
+            $lines = [
+                ['accounting_account_id' => $expense->id, 'amount' => $amount, 'type' => $isReturn ? 'credit' : 'debit'],
+                ['accounting_account_id' => $cash->id, 'amount' => $amount, 'type' => $isReturn ? 'debit' : 'credit'],
+            ];
+        } else {
+            return null;
+        }
+
+        return $this->journals->post($businessId, 'transaction_payment', $payment->id, 'payment', $payment->paid_on ?: now(), $payment->created_by, $lines, $payment->payment_ref_no ?: 'Payment '.$payment->id);
+    }
+
+    protected function expensePayable($businessId, $categoryName)
+    {
+        $category = mb_strtolower((string) $categoryName);
+        $code = null;
+        $label = 'Expense Payable Clearing';
+        if (strpos($category, 'salary') !== false || strpos($category, 'wage') !== false) {
+            $code = '2116';
+            $label = 'Salary Payable';
+        } elseif (strpos($category, 'rent') !== false) {
+            $code = '2117';
+            $label = 'Office Rent Payable';
+        } elseif (strpos($category, 'electric') !== false || strpos($category, 'utility') !== false) {
+            $code = '2118';
+            $label = 'Utility Payable';
+        } elseif (strpos($category, 'internet') !== false || strpos($category, 'telephone') !== false) {
+            $code = '2119';
+            $label = 'Internet and Telephone Payable';
+        }
+
+        if ($code) {
+            try {
+                return $this->ledgers->byCode($businessId, $code);
+            } catch (\DomainException $exception) {
+                return $this->ledgers->subledger($businessId, $this->ledgers->control($businessId, '2000', 'payable', 'liability'), 'expense_payable', abs(crc32($label)), $label);
+            }
+        }
+
+        return $this->ledgers->ensureLeafUnder(
+            $businessId,
+            $this->ledgers->control($businessId, '2450', 'expense', 'liability'),
+            'Expense Payable Clearing'
+        );
+    }
+
+    public function investment(InvestmentTransaction $entry, $isDeleted = false)
+    {
+        $investment = $entry->investment ?: \App\Models\Investment::findOrFail($entry->investment_id);
+        $businessId = $investment->business_id;
+        $purpose = 'investment_flow';
+        if ($isDeleted) {
+            return $this->journals->remove($businessId, 'investment_transaction', $entry->id, $purpose, $entry->transaction_date ?: now(), $entry->created_by, 'Investment entry deleted.');
+        }
+
+        $investor = $this->ledgers->investor($businessId, $investment->investor_id);
+        $cash = $this->ledgers->cashAccount($businessId, $entry->account_id, null);
+        $amount = round((float) $entry->amount, 4, PHP_ROUND_HALF_UP);
+        if ($entry->type === InvestmentTransaction::TYPE_RETURN) {
+            $funded = (float) InvestmentTransaction::where('investment_id', $investment->id)
+                ->whereIn('type', [InvestmentTransaction::TYPE_INVESTMENT, InvestmentTransaction::TYPE_TOP_UP])->sum('amount');
+            $priorReturns = (float) InvestmentTransaction::where('investment_id', $investment->id)
+                ->where('type', InvestmentTransaction::TYPE_RETURN)->where('id', '!=', $entry->id)->sum('amount');
+            $principal = min($amount, max($funded - $priorReturns, 0));
+            $profit = round($amount - $principal, 4, PHP_ROUND_HALF_UP);
+            $lines = [
+                ['accounting_account_id' => $investor->id, 'amount' => $principal, 'type' => 'debit', 'subledger_type' => 'investor', 'subledger_id' => $investment->investor_id],
+                ['accounting_account_id' => $cash->id, 'amount' => $amount, 'type' => 'credit'],
+            ];
+            if ($profit > 0) {
+                $profitAccount = $this->ledgers->byCode($businessId, '8116');
+                $lines[] = ['accounting_account_id' => $profitAccount->id, 'amount' => $profit, 'type' => 'debit'];
+            }
+        } else {
+            $lines = [
+                ['accounting_account_id' => $cash->id, 'amount' => $amount, 'type' => 'debit'],
+                ['accounting_account_id' => $investor->id, 'amount' => $amount, 'type' => 'credit', 'subledger_type' => 'investor', 'subledger_id' => $investment->investor_id],
+            ];
+        }
+
+        return $this->journals->post($businessId, 'investment_transaction', $entry->id, $purpose, $entry->transaction_date ?: now(), $entry->created_by, $lines, $entry->note ?: 'Investment '.$investment->invoice_no);
+    }
+
+    public function shippingPayment(PurchaseShippingPayment $payment, $isDeleted = false)
+    {
+        $purpose = 'shipping_payment';
+        if ($isDeleted) {
+            return $this->journals->remove($payment->business_id, 'purchase_shipping_payment', $payment->id, $purpose, $payment->paid_on ?: now(), $payment->created_by, 'Shipping payment deleted.');
+        }
+
+        $carrier = $this->ledgers->carrier($payment->business_id, $payment->shipping_line_id);
+        $cash = $this->ledgers->cashAccount($payment->business_id, $payment->account_id, null);
+        $amount = round((float) $payment->amount, 4, PHP_ROUND_HALF_UP);
+        $lines = [
+            ['accounting_account_id' => $carrier->id, 'amount' => $amount, 'type' => 'debit', 'subledger_type' => 'shipping_line', 'subledger_id' => $payment->shipping_line_id],
+            ['accounting_account_id' => $cash->id, 'amount' => $amount, 'type' => 'credit'],
+        ];
+
+        return $this->journals->post($payment->business_id, 'purchase_shipping_payment', $payment->id, $purpose, $payment->paid_on ?: now(), $payment->created_by, $lines, $payment->note ?: 'Shipping payment for purchase '.$payment->transaction_id);
+    }
+}

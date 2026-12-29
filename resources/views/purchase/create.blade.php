@@ -48,6 +48,7 @@
 							<button type="button" class="btn btn-default bg-white btn-flat add_new_supplier" data-name=""><i class="fa fa-plus-circle text-primary fa-lg"></i></button>
 						</span>
 					</div>
+					<div id="shipping_allocation_rows" class="row" style="margin-top:8px"></div>
 				</div>
 				<div id="supplier_address_wrapper" class="hide">
 					<strong>@lang('business.address'):</strong>
@@ -662,6 +663,18 @@
 	<script src="{{ asset('js/purchase.js?v=' . $asset_v) }}"></script>
 	<script src="{{ asset('js/product.js?v=' . $asset_v) }}"></script>
 	<script type="text/javascript">
+		var purchaseShippingAllocations = @json($shipping_allocations ?? []);
+		function renderPurchaseShippingAllocations() {
+			var container = $('#shipping_allocation_rows').empty();
+			($('#shipping_line_id').val() || []).forEach(function(id) {
+				var name = $('#shipping_line_id option[value="' + id + '"]').text();
+				var value = purchaseShippingAllocations[id] || '';
+				container.append('<div class="col-sm-12"><div class="form-group"><label>' + $('<div>').text(name).html() + ' Shipping Amount</label><input type="text" class="form-control input_number" name="shipping_allocations[' + id + ']" value="' + value + '" placeholder="0.00"></div></div>');
+			});
+		}
+		$(document).on('change', '#shipping_line_id', renderPurchaseShippingAllocations);
+		$(document).ready(renderPurchaseShippingAllocations);
+
 		//The supplier address is blank until a supplier is chosen; keeping its
 		//wrapper hidden until then stops it reserving empty space in the form.
 		$(document).on("change", "#supplier_id", function() {

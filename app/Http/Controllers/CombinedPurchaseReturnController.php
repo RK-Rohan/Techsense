@@ -141,6 +141,7 @@ class CombinedPurchaseReturnController extends Controller
 
                 //update payment status
                 $this->transactionUtil->updatePaymentStatus($purchase_return->id, $purchase_return->final_total);
+                event(new \App\Events\PurchaseCreatedOrModified($purchase_return));
             }
 
             $output = ['success' => 1,
@@ -342,6 +343,7 @@ class CombinedPurchaseReturnController extends Controller
 
                 //update payment status
                 $this->transactionUtil->updatePaymentStatus($purchase_return->id, $purchase_return->final_total);
+                event(new \App\Events\PurchaseCreatedOrModified($purchase_return));
             }
 
             $output = ['success' => 1,

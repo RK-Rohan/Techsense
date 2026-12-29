@@ -420,6 +420,8 @@ class SellReturnController extends Controller
                 if (! empty($sell_return)) {
                     $transaction_payments = $sell_return->payment_lines;
 
+                    event(new \App\Events\SellCreatedOrModified($sell_return, true));
+
                     foreach ($sell_lines as $sell_line) {
                         if ($sell_line->quantity_returned > 0) {
                             $quantity = 0;

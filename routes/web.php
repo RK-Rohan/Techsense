@@ -271,6 +271,8 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
     Route::get('/purchases/get_suppliers', [PurchaseController::class, 'getSuppliers']);
     Route::post('/purchases/get_purchase_entry_row', [PurchaseController::class, 'getPurchaseEntryRow']);
     Route::post('/purchases/check_ref_number', [PurchaseController::class, 'checkRefNumber']);
+    Route::post('/purchases/{id}/shipping-payments', [PurchaseController::class, 'storeShippingPayment'])->name('purchases.shipping-payments.store');
+    Route::delete('/purchases/shipping-payments/{id}', [PurchaseController::class, 'destroyShippingPayment'])->name('purchases.shipping-payments.destroy');
     Route::resource('purchases', PurchaseController::class)->except(['show']);
 
     Route::get('/toggle-subscription/{id}', [SellPosController::class, 'toggleRecurringInvoices']);

@@ -54,6 +54,67 @@ class PurchaseController extends Controller
             'is_return' => 0, 'transaction_no' => '', ];
     }
 
+    protected function syncShippingAllocations(Transaction $transaction, Request $request, $currencyDetails)
+    {
+        $selected = array_values(array_unique(array_filter((array) $request->input('shipping_line_ids'), 'is_numeric')));
+        $requested = (array) $request->input('shipping_allocations', []);
+        $paidByCarrier = \App\Models\PurchaseShippingPayment::where('transaction_id', $transaction->id)
+            ->selectRaw('shipping_line_id, SUM(amount) as paid')->groupBy('shipping_line_id')->pluck('paid', 'shipping_line_id');
+
+        $shippingTotal = round((float) $transaction->shipping_charges, 4);
+        if ($shippingTotal <= 0 || empty($selected)) {
+            if ((float) $paidByCarrier->sum() > 0) {
+                throw new \DomainException('Reverse existing shipping payments before removing the carrier allocation.');
+            }
+            DB::table('purchase_shipping_allocations')->where('transaction_id', $transaction->id)->delete();
+            return;
+        }
+
+        $selected = ShippingLine::where('business_id', $transaction->business_id)->whereIn('id', $selected)->pluck('id')->map(function ($id) {
+            return (string) $id;
+        })->all();
+        if (empty($selected)) {
+            throw new \DomainException('Select a valid shipping company for the shipping charge.');
+        }
+
+        $allocations = [];
+        foreach ($selected as $shippingLineId) {
+            $raw = $requested[$shippingLineId] ?? null;
+            if ($raw === null && count($selected) === 1) {
+                $amount = $shippingTotal;
+            } else {
+                $amount = round((float) $this->productUtil->num_uf($raw ?: 0, $currencyDetails) * (float) $transaction->exchange_rate, 4);
+            }
+            if ($amount < 0) {
+                throw new \DomainException('Carrier shipping allocations cannot be negative.');
+            }
+            $allocations[$shippingLineId] = $amount;
+        }
+
+        if (abs(array_sum($allocations) - $shippingTotal) > 0.01) {
+            throw new \DomainException('Carrier shipping allocations must equal the purchase shipping charge.');
+        }
+        foreach ($paidByCarrier as $shippingLineId => $paid) {
+            if (! isset($allocations[(string) $shippingLineId]) || $allocations[(string) $shippingLineId] + 0.01 < (float) $paid) {
+                throw new \DomainException('Reverse shipping payments before reducing or removing that carrier allocation.');
+            }
+        }
+
+        DB::table('purchase_shipping_allocations')->where('transaction_id', $transaction->id)->delete();
+
+        foreach ($allocations as $shippingLineId => $amount) {
+            if ($amount > 0) {
+                DB::table('purchase_shipping_allocations')->insert([
+                    'transaction_id' => $transaction->id,
+                    'shipping_line_id' => $shippingLineId,
+                    'amount' => $amount,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+        }
+    }
+
     /**
      * Display a listing of the resource.
      *
@@ -332,6 +393,7 @@ class PurchaseController extends Controller
         $quotations = $this->quotationsDropdown($business_id);
         $shipping_statuses = $this->transactionUtil->shipping_statuses();
         $shipping_lines = ShippingLine::forDropdown($business_id);
+        $shipping_allocations = [];
         $investors = Investor::orderBy('name')->pluck('name', 'id');
 
         // Load only outstanding PO quantities when receiving from PO details.
@@ -365,7 +427,7 @@ class PurchaseController extends Controller
         }
 
         return view('purchase.create')
-            ->with(compact('taxes', 'orderStatuses', 'business_locations', 'currency_details', 'default_purchase_status', 'customer_groups', 'types', 'shortcuts', 'payment_line', 'payment_types', 'accounts', 'bl_attributes', 'common_settings', 'quotations', 'shipping_statuses', 'shipping_lines', 'investors', 'selected_purchase_order', 'purchase_order_lines_html', 'selected_supplier_options', 'selected_purchase_order_options', 'purchase_order_location_id'));
+            ->with(compact('taxes', 'orderStatuses', 'business_locations', 'currency_details', 'default_purchase_status', 'customer_groups', 'types', 'shortcuts', 'payment_line', 'payment_types', 'accounts', 'bl_attributes', 'common_settings', 'quotations', 'shipping_statuses', 'shipping_lines', 'shipping_allocations', 'investors', 'selected_purchase_order', 'purchase_order_lines_html', 'selected_supplier_options', 'selected_purchase_order_options', 'purchase_order_location_id'));
     }
 
     /**
@@ -505,6 +567,7 @@ class PurchaseController extends Controller
             $purchases = $request->input('purchases');
 
             $this->productUtil->createOrUpdatePurchaseLines($transaction, $purchases, $currency_details, $enable_product_editing);
+            $this->syncShippingAllocations($transaction, $request, $currency_details);
             app(\App\Utils\SalesOrderFulfillmentUtil::class)->allocateReceivedPurchase($transaction->fresh(['purchase_lines.purchase_order_line'] ), $user_id);
 
             //Add Purchase payments
@@ -581,6 +644,7 @@ class PurchaseController extends Controller
         }
 
         $payment_methods = $this->productUtil->payment_types($purchase->location_id, true);
+        $currency_details = $this->transactionUtil->purchaseCurrencyDetails($business_id);
 
         $purchase_taxes = [];
         if (! empty($purchase->tax)) {
@@ -617,9 +681,67 @@ class PurchaseController extends Controller
         }
 
         $statuses = $this->productUtil->orderStatuses();
+        $shipping_allocations = DB::table('purchase_shipping_allocations')->where('transaction_id', $purchase->id)->get()->keyBy('shipping_line_id');
+        $shipping_payments = \App\Models\PurchaseShippingPayment::with('shippingLine')->where('transaction_id', $purchase->id)->orderBy('paid_on')->get();
+        $accounts = $this->moduleUtil->accountsDropdown($business_id, true);
 
         return view('purchase.show')
-                ->with(compact('taxes', 'purchase', 'payment_methods', 'purchase_taxes', 'activities', 'statuses', 'purchase_order_nos', 'purchase_order_dates', 'receipt_sales_orders'));
+                ->with(compact('taxes', 'purchase', 'payment_methods', 'purchase_taxes', 'activities', 'statuses', 'purchase_order_nos', 'purchase_order_dates', 'receipt_sales_orders', 'shipping_allocations', 'shipping_payments', 'accounts', 'currency_details'));
+    }
+
+    public function storeShippingPayment(Request $request, $transactionId)
+    {
+        abort_unless(auth()->user()->can('purchase.payments'), 403);
+        $businessId = $request->session()->get('user.business_id');
+        $purchase = Transaction::where('business_id', $businessId)->where('type', 'purchase')->findOrFail($transactionId);
+        abort_unless($purchase->status === 'received', 422, 'Shipping can be paid after the purchase is received.');
+
+        $data = $request->validate([
+            'shipping_line_id' => 'required|integer',
+            'amount' => 'required|numeric|gt:0',
+            'account_id' => 'nullable|integer',
+            'paid_on' => 'required|date',
+            'note' => 'nullable|string|max:1000',
+        ]);
+        $allocation = DB::table('purchase_shipping_allocations')->where('transaction_id', $purchase->id)
+            ->where('shipping_line_id', $data['shipping_line_id'])->first();
+        abort_unless($allocation, 422, 'This carrier has no shipping allocation on the purchase.');
+        if (! empty($data['account_id'])) {
+            abort_unless(\App\Account::where('business_id', $businessId)->where('id', $data['account_id'])->exists(), 422, 'Choose a payment account from this business.');
+        }
+
+        $currencyDetails = $this->transactionUtil->purchaseCurrencyDetails($businessId);
+        $amount = round($this->productUtil->num_uf($data['amount'], $currencyDetails) * (float) $purchase->exchange_rate, 4);
+        $alreadyPaid = (float) \App\Models\PurchaseShippingPayment::where('transaction_id', $purchase->id)
+            ->where('shipping_line_id', $data['shipping_line_id'])->sum('amount');
+        $remaining = (float) $allocation->amount - $alreadyPaid;
+        abort_if($amount > $remaining + 0.01, 422, 'Shipping payment exceeds the carrier balance.');
+
+        DB::transaction(function () use ($businessId, $purchase, $data, $amount, $request) {
+            \App\Models\PurchaseShippingPayment::create([
+                'business_id' => $businessId,
+                'transaction_id' => $purchase->id,
+                'shipping_line_id' => $data['shipping_line_id'],
+                'amount' => $amount,
+                'account_id' => $data['account_id'] ?? null,
+                'paid_on' => $this->transactionUtil->uf_date($data['paid_on'], true),
+                'created_by' => $request->session()->get('user.id'),
+                'note' => $data['note'] ?? null,
+            ]);
+        });
+
+        return redirect()->back()->with('status', ['success' => 1, 'msg' => 'Shipping payment recorded.']);
+    }
+
+    public function destroyShippingPayment(Request $request, $id)
+    {
+        abort_unless(auth()->user()->can('delete_purchase_payment'), 403);
+        $payment = \App\Models\PurchaseShippingPayment::where('business_id', $request->session()->get('user.business_id'))->findOrFail($id);
+        DB::transaction(function () use ($payment) {
+            $payment->delete();
+        });
+
+        return redirect()->back()->with('status', ['success' => 1, 'msg' => 'Shipping payment reversed.']);
     }
 
     /**
@@ -731,6 +853,10 @@ class PurchaseController extends Controller
         $quotations = $this->quotationsDropdown($business_id, $purchase->quotation_id);
         $shipping_statuses = $this->transactionUtil->shipping_statuses();
         $shipping_lines = ShippingLine::forDropdown($business_id);
+        $shipping_allocations = DB::table('purchase_shipping_allocations')->where('transaction_id', $purchase->id)
+            ->pluck('amount', 'shipping_line_id')->map(function ($amount) use ($currency_details, $purchase) {
+                return $this->productUtil->num_f($amount / max((float) $purchase->exchange_rate, 0.000001), $currency_details);
+            })->all();
         $investors = Investor::orderBy('name')->pluck('name', 'id');
 
         //Purchases saved before multiple investors were supported only carry investor_id.
@@ -758,6 +884,7 @@ class PurchaseController extends Controller
                 'quotations',
                 'shipping_statuses',
                 'shipping_lines',
+                'shipping_allocations',
                 'investors',
                 'purchase_investors'
             ));
@@ -888,6 +1015,7 @@ class PurchaseController extends Controller
             $purchases = $request->input('purchases');
 
             $delete_purchase_lines = $this->productUtil->createOrUpdatePurchaseLines($transaction, $purchases, $currency_details, $enable_product_editing, $before_status);
+            $this->syncShippingAllocations($transaction, $request, $currency_details);
 
             //Update mapping of purchase & Sell.
             $this->transactionUtil->adjustMappingPurchaseSellAfterEditingPurchase($before_status, $transaction, $delete_purchase_lines);
@@ -954,6 +1082,10 @@ class PurchaseController extends Controller
                                 ->where('business_id', $business_id)
                                 ->with(['purchase_lines'])
                                 ->first();
+
+                if ($transaction && \App\Models\PurchaseShippingPayment::where('transaction_id', $transaction->id)->exists()) {
+                    return ['success' => false, 'msg' => 'Reverse shipping payments before deleting this purchase.'];
+                }
 
                 if ($transaction && $transaction->type == 'purchase' && \App\Models\SalesOrderReceiptAllocation::where('purchase_receipt_id', $transaction->id)->exists()) {
                     return ['success' => false, 'msg' => 'This receipt has Sales Order allocations. Release or reverse those allocations before deleting the receipt.'];

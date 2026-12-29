@@ -3154,7 +3154,7 @@ class TransactionUtil extends Util
     public function getTotalPaid($transaction_id)
     {
         $total_paid = TransactionPayment::where('transaction_id', $transaction_id)
-            ->select(DB::raw('SUM(IF( is_return = 0, amount, amount*-1))as total_paid'))
+            ->select(DB::raw('SUM(IF(is_return = 0, amount + COALESCE(vds_amount, 0) + COALESCE(ait_amount, 0), -1 * (amount + COALESCE(vds_amount, 0) + COALESCE(ait_amount, 0)))) as total_paid'))
             ->first()
             ->total_paid;
 
@@ -5041,6 +5041,9 @@ class TransactionUtil extends Util
                     'msg' => 'This Sales Order or partial invoice has fulfillment history. Use the controlled return or reversal workflow instead of deleting it.',
                 ];
             }
+            if ($transaction->type === 'sell') {
+                event(new \App\Events\SellCreatedOrModified($transaction, true));
+            }
             $log_properities = [
                 'id' => $transaction->id,
                 'invoice_no' => $transaction->invoice_no,
@@ -6514,6 +6517,8 @@ class TransactionUtil extends Util
                 $productUtil->updateProductQuantity($sell_return->location_id, $sell_line->product_id, $sell_line->variation_id, $quantity, $quantity_before, null, false);
             }
         }
+
+        event(new \App\Events\SellCreatedOrModified($sell_return));
 
         return $sell_return;
     }

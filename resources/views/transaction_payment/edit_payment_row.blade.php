@@ -79,6 +79,20 @@
             </div>
           </div>
         </div>
+        @if($transaction->type === 'sell')
+          <div class="col-md-4">
+            <div class="form-group">
+              {!! Form::label('vds_amount', 'VDS Deducted:') !!}
+              {!! Form::text('vds_amount', @num_format($payment_line->vds_amount ?? 0), ['class' => 'form-control input_number', 'placeholder' => '0.00']); !!}
+            </div>
+          </div>
+          <div class="col-md-4">
+            <div class="form-group">
+              {!! Form::label('ait_amount', 'AIT Deducted:') !!}
+              {!! Form::text('ait_amount', @num_format($payment_line->ait_amount ?? 0), ['class' => 'form-control input_number', 'placeholder' => '0.00']); !!}
+            </div>
+          </div>
+        @endif
          @php
             $pos_settings = !empty(session()->get('business.pos_settings')) ? json_decode(session()->get('business.pos_settings'), true) : [];
 

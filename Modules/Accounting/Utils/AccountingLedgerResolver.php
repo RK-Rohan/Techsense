@@ -1,0 +1,160 @@
+<?php
+
+namespace Modules\Accounting\Utils;
+
+use App\Account;
+use App\Contact;
+use App\Models\Investor;
+use Modules\Accounting\Entities\AccountingAccount;
+
+/** Resolves posting leaves in the business's existing chart without renumbering it. */
+class AccountingLedgerResolver
+{
+    public function byCode($businessId, $code)
+    {
+        $account = AccountingAccount::where('business_id', $businessId)->where('gl_code', (string) $code)->where('status', 'active')->first();
+        if (! $account || $account->is_control_ledger) {
+            throw new \DomainException('No active posting ledger exists for GL code '.$code.'.');
+        }
+
+        return $account;
+    }
+
+    public function control($businessId, $code, $name, $primaryType)
+    {
+        $account = AccountingAccount::where('business_id', $businessId)->where('gl_code', (string) $code)->where('is_control_ledger', true)->first();
+        if (! $account) {
+            $account = AccountingAccount::where('business_id', $businessId)
+                ->where('is_control_ledger', true)
+                ->where('account_primary_type', $primaryType)
+                ->where('name', 'like', '%'.$name.'%')
+                ->first();
+        }
+        if (! $account) {
+            throw new \DomainException('The chart is missing the '.$name.' control ledger.');
+        }
+
+        return $account;
+    }
+
+    public function subledger($businessId, AccountingAccount $parent, $sourceType, $sourceId, $name)
+    {
+        $account = AccountingAccount::where('business_id', $businessId)
+            ->where('source_type', $sourceType)->where('source_id', $sourceId)->first();
+        if ($account) {
+            if ((int) $account->parent_account_id !== (int) $parent->id) {
+                throw new \DomainException('The existing subledger is under a different control ledger.');
+            }
+
+            return $account;
+        }
+
+        $account = AccountingAccount::where('business_id', $businessId)
+            ->where('parent_account_id', $parent->id)
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower(trim($name))])
+            ->first();
+
+        if ($account) {
+            if (empty($account->source_type)) {
+                $account->source_type = $sourceType;
+                $account->source_id = $sourceId;
+                $account->save();
+            }
+
+            return $account;
+        }
+
+        $account = new AccountingAccount();
+        $account->business_id = $businessId;
+        $account->name = trim($name) ?: ucfirst($sourceType).' '.$sourceId;
+        $account->gl_code = $this->nextUnusedCode($businessId, $parent->gl_code);
+        $account->account_primary_type = $parent->account_primary_type;
+        $account->account_sub_type_id = $parent->account_sub_type_id;
+        $account->detail_type_id = $parent->detail_type_id;
+        $account->parent_account_id = $parent->id;
+        $account->source_type = $sourceType;
+        $account->source_id = $sourceId;
+        $account->status = 'active';
+        $account->is_control_ledger = false;
+        $account->created_by = auth()->id() ?: 1;
+        $account->save();
+
+        return $account;
+    }
+
+    public function customer($businessId, $contactId)
+    {
+        $contact = Contact::where('business_id', $businessId)->findOrFail($contactId);
+        $parent = $this->control($businessId, '1100', 'receivable', 'asset');
+
+        return $this->subledger($businessId, $parent, 'customer', $contact->id, $contact->name);
+    }
+
+    public function supplier($businessId, $contactId)
+    {
+        $contact = Contact::where('business_id', $businessId)->findOrFail($contactId);
+        $parent = $this->control($businessId, '2000', 'payable', 'liability');
+
+        return $this->subledger($businessId, $parent, 'supplier', $contact->id, $contact->name);
+    }
+
+    public function carrier($businessId, $shippingLineId)
+    {
+        $carrier = \App\ShippingLine::where('business_id', $businessId)->findOrFail($shippingLineId);
+        $parent = AccountingAccount::where('business_id', $businessId)->where('gl_code', '2113')->first();
+        if (! $parent) {
+            $parent = $this->control($businessId, '2000', 'payable', 'liability');
+        }
+
+        return $this->subledger($businessId, $parent, 'shipping_line', $carrier->id, $carrier->name);
+    }
+
+    public function investor($businessId, $investorId)
+    {
+        $investor = Investor::findOrFail($investorId);
+        $parent = $this->control($businessId, '2500', 'short term loan', 'liability');
+
+        return $this->subledger($businessId, $parent, 'investor', $investor->id, $investor->name);
+    }
+
+    public function cashAccount($businessId, $legacyAccountId = null, $method = null)
+    {
+        $parent = $this->control($businessId, '1000', 'cash', 'asset');
+        if ($legacyAccountId) {
+            $legacy = Account::where('business_id', $businessId)->find($legacyAccountId);
+            if ($legacy) {
+                return $this->subledger($businessId, $parent, 'cash_account', $legacy->id, $legacy->name);
+            }
+        }
+
+        $code = strtolower((string) $method) === 'cash' ? '1001' : '1002';
+        try {
+            return $this->byCode($businessId, $code);
+        } catch (\DomainException $exception) {
+            return $parent->child_accounts()->where('status', 'active')->firstOrFail();
+        }
+    }
+
+    public function ensureLeafUnder($businessId, AccountingAccount $parent, $name, $primaryType = null)
+    {
+        $account = AccountingAccount::where('business_id', $businessId)->where('parent_account_id', $parent->id)->where('name', $name)->first();
+        if ($account && ! $account->is_control_ledger) {
+            return $account;
+        }
+
+        return $this->subledger($businessId, $parent, 'system_ledger', abs(crc32($name)), $name);
+    }
+
+    protected function nextUnusedCode($businessId, $parentCode)
+    {
+        $prefix = preg_replace('/\D/', '', (string) $parentCode);
+        for ($i = 1; $i < 100000; $i++) {
+            $candidate = $prefix.str_pad((string) $i, 3, '0', STR_PAD_LEFT);
+            if (! AccountingAccount::where('business_id', $businessId)->where('gl_code', $candidate)->exists()) {
+                return $candidate;
+            }
+        }
+
+        throw new \DomainException('No unused GL code is available under '.$parentCode.'.');
+    }
+}

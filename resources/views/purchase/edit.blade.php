@@ -114,6 +114,7 @@
                   @lang('purchase.diff_purchase_currency_help', ['currency' => $currency_details->name])
                 </span>
               </div>
+              <div id="shipping_allocation_rows" class="row" style="margin-top:8px"></div>
             </div>
 
             <div class="col-sm-3">
@@ -618,6 +619,18 @@
   <script src="{{ asset('js/purchase.js?v=' . $asset_v) }}"></script>
   <script src="{{ asset('js/product.js?v=' . $asset_v) }}"></script>
   <script type="text/javascript">
+    var purchaseShippingAllocations = @json($shipping_allocations ?? []);
+    function renderPurchaseShippingAllocations() {
+      var container = $('#shipping_allocation_rows').empty();
+      ($('#shipping_line_id').val() || []).forEach(function(id) {
+        var name = $('#shipping_line_id option[value="' + id + '"]').text();
+        var value = purchaseShippingAllocations[id] || '';
+        container.append('<div class="col-sm-12"><div class="form-group"><label>' + $('<div>').text(name).html() + ' Shipping Amount</label><input type="text" class="form-control input_number" name="shipping_allocations[' + id + ']" value="' + value + '" placeholder="0.00"></div></div>');
+      });
+    }
+    $(document).on('change', '#shipping_line_id', renderPurchaseShippingAllocations);
+    $(document).ready(renderPurchaseShippingAllocations);
+
     //Several investors can fund one purchase, each with their own amount.
     //Saved rows are rendered with the page; later rows come from the template.
     var investor_index = $('#purchase_investors_table tbody tr').length;

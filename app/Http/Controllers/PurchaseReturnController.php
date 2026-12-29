@@ -315,6 +315,7 @@ class PurchaseReturnController extends Controller
 
             //update payment status
             $this->transactionUtil->updatePaymentStatus($return_transaction->id, $return_transaction->final_total);
+            event(new \App\Events\PurchaseCreatedOrModified($return_transaction));
 
             $output = ['success' => 1,
                 'msg' => __('lang_v1.purchase_return_added_success'),
@@ -408,6 +409,8 @@ class PurchaseReturnController extends Controller
                                 ->first();
 
                 DB::beginTransaction();
+
+                event(new \App\Events\PurchaseCreatedOrModified($purchase_return, true));
 
                 if (empty($purchase_return->return_parent_id)) {
                     $delete_purchase_lines = $purchase_return->purchase_lines;

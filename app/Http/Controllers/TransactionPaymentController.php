@@ -76,10 +76,16 @@ class TransactionPaymentController extends Controller
             if ($transaction->payment_status != 'paid') {
                 $inputs = $request->only(['amount', 'method', 'note', 'card_number', 'card_holder_name',
                     'card_transaction_number', 'card_type', 'card_month', 'card_year', 'card_security',
-                    'cheque_number', 'bank_account_number', ]);
+                    'cheque_number', 'bank_account_number', 'vds_amount', 'ait_amount']);
                 $inputs['paid_on'] = $this->transactionUtil->uf_date($request->input('paid_on'), true);
                 $inputs['transaction_id'] = $transaction->id;
                 $inputs['amount'] = $this->transactionUtil->num_uf($inputs['amount']);
+                $inputs['vds_amount'] = $this->transactionUtil->num_uf($inputs['vds_amount'] ?? 0);
+                $inputs['ait_amount'] = $this->transactionUtil->num_uf($inputs['ait_amount'] ?? 0);
+                if ($transaction->type !== 'sell') {
+                    $inputs['vds_amount'] = 0;
+                    $inputs['ait_amount'] = 0;
+                }
                 $inputs['created_by'] = auth()->user()->id;
                 $inputs['payment_for'] = $transaction->contact_id;
 
@@ -114,6 +120,13 @@ class TransactionPaymentController extends Controller
                 
                 //Pay from advance balance
                 $payment_amount = $inputs['amount'];
+                if ($transaction->type === 'sell' && $inputs['method'] !== 'advance') {
+                    $settlement = $inputs['amount'] + $inputs['vds_amount'] + $inputs['ait_amount'];
+                    $remaining = max((float) $transaction->final_total - (float) $this->transactionUtil->getTotalPaid($transaction->id), 0);
+                    if ($settlement > $remaining + 0.005) {
+                        throw new \InvalidArgumentException('Cash received plus VDS and AIT cannot exceed the remaining invoice balance.');
+                    }
+                }
                 $contact_balance = ! empty($transaction->contact) ? $transaction->contact->balance : 0;
                 if ($inputs['method'] == 'advance' && $inputs['amount'] > $contact_balance) {
                     throw new AdvanceBalanceNotAvailable(__('lang_v1.required_advance_balance_not_available'));
@@ -247,9 +260,11 @@ class TransactionPaymentController extends Controller
 
             $inputs = $request->only(['amount', 'method', 'note', 'card_number', 'card_holder_name',
                 'card_transaction_number', 'card_type', 'card_month', 'card_year', 'card_security',
-                'cheque_number', 'bank_account_number', ]);
+                'cheque_number', 'bank_account_number', 'vds_amount', 'ait_amount']);
             $inputs['paid_on'] = $this->transactionUtil->uf_date($request->input('paid_on'), true);
             $inputs['amount'] = $this->transactionUtil->num_uf($inputs['amount']);
+            $inputs['vds_amount'] = $this->transactionUtil->num_uf($inputs['vds_amount'] ?? 0);
+            $inputs['ait_amount'] = $this->transactionUtil->num_uf($inputs['ait_amount'] ?? 0);
 
             if ($inputs['method'] == 'custom_pay_1') {
                 $inputs['transaction_no'] = $request->input('transaction_no_1');
@@ -281,6 +296,17 @@ class TransactionPaymentController extends Controller
 
             $transaction = Transaction::where('business_id', $business_id)
                                 ->find($payment->transaction_id);
+
+            if ($transaction && $transaction->type !== 'sell') {
+                $inputs['vds_amount'] = 0;
+                $inputs['ait_amount'] = 0;
+            } elseif ($transaction && $inputs['method'] !== 'advance') {
+                $oldSettlement = (float) $payment->amount + (float) $payment->vds_amount + (float) $payment->ait_amount;
+                $remaining = max((float) $transaction->final_total - ((float) $this->transactionUtil->getTotalPaid($transaction->id) - $oldSettlement), 0);
+                if ($inputs['amount'] + $inputs['vds_amount'] + $inputs['ait_amount'] > $remaining + 0.005) {
+                    throw new \InvalidArgumentException('Cash received plus VDS and AIT cannot exceed the remaining invoice balance.');
+                }
+            }
 
             $transaction_before = $transaction->replicate();
             $document_name = $this->transactionUtil->uploadFile($request, 'document', 'documents');

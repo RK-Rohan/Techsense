@@ -28,6 +28,17 @@ class InvestmentTransaction extends Model
         'created_by',
     ];
 
+    protected static function booted()
+    {
+        static::saved(function (self $entry) {
+            (new \Modules\Accounting\Utils\OperationalPostingService())->investment($entry);
+        });
+
+        static::deleted(function (self $entry) {
+            (new \Modules\Accounting\Utils\OperationalPostingService())->investment($entry, true);
+        });
+    }
+
     public function investment()
     {
         return $this->belongsTo(Investment::class);

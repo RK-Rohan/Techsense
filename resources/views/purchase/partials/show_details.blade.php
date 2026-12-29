@@ -301,6 +301,68 @@
       </div>
     </div>
     @endif
+    @if($purchase->type == 'purchase' && !empty($shipping_allocations) && $shipping_allocations->isNotEmpty())
+      <div class="col-sm-12 no-print">
+        <hr>
+        <h4>Carriage Inward Payable and Payments</h4>
+        <div class="table-responsive">
+          <table class="table table-bordered table-condensed">
+            <thead><tr><th>Shipping Company</th><th>Allocated</th><th>Paid</th><th>Balance</th><th>Record Payment</th></tr></thead>
+            <tbody>
+              @foreach($shipping_allocations as $allocation)
+                @php
+                  $carrierPayments = $shipping_payments->where('shipping_line_id', $allocation->shipping_line_id);
+                  $carrierPaid = (float) $carrierPayments->sum('amount');
+                  $carrierDue = max((float) $allocation->amount - $carrierPaid, 0);
+                @endphp
+                <tr>
+                  <td>{{ $carrierPayments->first() && $carrierPayments->first()->shippingLine ? $carrierPayments->first()->shippingLine->name : optional(\App\ShippingLine::find($allocation->shipping_line_id))->name }}</td>
+                  <td><span class="display_currency" data-currency_symbol="true">{{ $allocation->amount }}</span></td>
+                  <td><span class="display_currency" data-currency_symbol="true">{{ $carrierPaid }}</span></td>
+                  <td><span class="display_currency" data-currency_symbol="true">{{ $carrierDue }}</span></td>
+                  <td>
+                    @if($carrierDue > 0 && auth()->user()->can('purchase.payments'))
+                      {!! Form::open(['route' => ['purchases.shipping-payments.store', $purchase->id], 'method' => 'post', 'class' => 'form-inline']) !!}
+                        {!! Form::hidden('shipping_line_id', $allocation->shipping_line_id) !!}
+                        {!! Form::text('amount', @num_format($carrierDue / max((float) $purchase->exchange_rate, 0.000001), $currency_details), ['class' => 'form-control input-sm input_number', 'style' => 'width:110px', 'required', 'placeholder' => 'Amount']) !!}
+                        {!! Form::select('account_id', $accounts, null, ['class' => 'form-control input-sm', 'required', 'placeholder' => 'Payment account']) !!}
+                        {!! Form::date('paid_on', now()->format('Y-m-d'), ['class' => 'form-control input-sm', 'required']) !!}
+                        {!! Form::text('note', null, ['class' => 'form-control input-sm', 'placeholder' => 'Note']) !!}
+                        <button type="submit" class="btn btn-xs btn-primary">Record</button>
+                      {!! Form::close() !!}
+                    @else
+                      —
+                    @endif
+                  </td>
+                </tr>
+              @endforeach
+            </tbody>
+          </table>
+        </div>
+        @if($shipping_payments->isNotEmpty())
+          <table class="table table-condensed">
+            <thead><tr><th>Date</th><th>Shipping Company</th><th>Amount</th><th>Note</th><th></th></tr></thead>
+            <tbody>
+              @foreach($shipping_payments as $shippingPayment)
+                <tr>
+                  <td>{{ @format_date($shippingPayment->paid_on) }}</td>
+                  <td>{{ optional($shippingPayment->shippingLine)->name }}</td>
+                  <td><span class="display_currency" data-currency_symbol="true">{{ $shippingPayment->amount }}</span></td>
+                  <td>{{ $shippingPayment->note ?: '—' }}</td>
+                  <td>
+                    @if(auth()->user()->can('delete_purchase_payment'))
+                      {!! Form::open(['route' => ['purchases.shipping-payments.destroy', $shippingPayment->id], 'method' => 'delete', 'onsubmit' => 'return confirm("Delete and reverse this shipping payment?")']) !!}
+                        <button type="submit" class="btn btn-xs btn-danger">Reverse</button>
+                      {!! Form::close() !!}
+                    @endif
+                  </td>
+                </tr>
+              @endforeach
+            </tbody>
+          </table>
+        @endif
+      </div>
+    @endif
     <div class="col-md-6 col-sm-12 col-xs-12 @if($purchase->type == 'purchase_order') col-md-offset-6 @endif">
       <div class="table-responsive">
         <table class="table">
