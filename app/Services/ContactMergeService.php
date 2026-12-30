@@ -222,7 +222,14 @@ class ContactMergeService
                 DB::table('accounting_accounts_transactions')->whereIn('accounting_account_id', $ledgerIds)->update(['accounting_account_id' => $targetLedger->id]);
                 DB::table('accounting_accounts_transactions')->where('subledger_type', 'customer_company')->whereIn('subledger_id', $ledgerIds)->update(['subledger_id' => $targetLedger->id]);
                 DB::table('accounting_accounts_transactions')->whereIn('subledger_type', ['customer','supplier'])->whereIn('subledger_id', $sourceIds)->update(['subledger_id' => $target->id]);
-                AccountingAccount::where('business_id', $businessId)->whereIn('id', $ledgerIds)->where('id', '!=', $targetLedger->id)->update(['status' => 'inactive']);
+                $duplicateLedgerIds = array_values(array_diff($ledgerIds, [(int) $targetLedger->id]));
+                if (! empty($duplicateLedgerIds)) {
+                    $remainingJournalLines = DB::table('accounting_accounts_transactions')->whereIn('accounting_account_id', $duplicateLedgerIds)->count();
+                    if ($remainingJournalLines > 0) {
+                        throw new \RuntimeException('Duplicate ledger cleanup stopped because journal lines remain on a source ledger.');
+                    }
+                    AccountingAccount::where('business_id', $businessId)->whereIn('id', $duplicateLedgerIds)->delete();
+                }
                 $targetLedger->name = trim((string) $target->supplier_business_name) ?: $target->name;
                 if ((string) $parentCode === '1400') {
                     $targetLedger->source_type = 'supplier_advance';
