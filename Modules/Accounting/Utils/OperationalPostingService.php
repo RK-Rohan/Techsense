@@ -408,7 +408,37 @@ class OperationalPostingService
         if ((float) $transaction->tax_amount > 0 && empty($transaction->tax_id)) {
             throw new \DomainException('Expense has a tax amount but no selected tax rule.');
         }
+        $explicitExpenseTargets = [
+            'salary expense' => '6220',
+            'office rent' => '6217',
+            'electricity bill' => '6219',
+            'internet' => '6233',
+            'eid bonus' => '6222',
+            'incentive' => '6222',
+            'office supplies expenses' => '6237',
+            'profit share' => '8116',
+            'publicity and promotion' => '6111',
+            'tax renew' => '6250',
+            'company joint stock' => '6250',
+            'repair and maintenance expenses' => '6246',
+            'product repair' => '6246',
+            'product delivery' => '5005',
+            'canton fair' => '6242',
+            'md / director / cta' => '6254',
+            'gmail' => '6236',
+            'laptop' => '1504',
+        ];
+        $categoryKey = mb_strtolower(trim($categoryName));
         $expenseAccount = null;
+        if ($categoryKey === 'ta da' || $categoryKey === 'office cost' || $categoryKey === 'administrative expenses') {
+            $parent = $this->ledgers->control($businessId, '6210', 'administrative', 'expenses');
+            $leafName = $categoryKey === 'ta da' ? 'TA DA Travelling Allowance and Daily Allowance' : 'Administrative Expenses';
+            $expenseAccount = $this->ledgers->ensureLeafUnder($businessId, $parent, $leafName);
+        } elseif (isset($explicitExpenseTargets[$categoryKey])) {
+            $expenseAccount = $this->ledgers->byCode($businessId, $explicitExpenseTargets[$categoryKey]);
+        }
+
+        if (! $expenseAccount) {
         if ($transaction->expense_category_id && $transaction->location_id) {
             $location = \App\BusinessLocation::find($transaction->location_id);
             $settings = $location && $location->accounting_default_map ? json_decode($location->accounting_default_map, true) : [];
@@ -426,6 +456,7 @@ class OperationalPostingService
         if (! $expenseAccount) {
             $parent = $this->ledgers->control($businessId, '6200', 'administrative', 'expenses');
             $expenseAccount = $this->ledgers->ensureLeafUnder($businessId, $parent, $categoryName);
+        }
         }
 
         $payable = $this->expensePayable($businessId, $categoryName);
@@ -584,10 +615,23 @@ class OperationalPostingService
 
     protected function expensePayable($businessId, $categoryName)
     {
-        $category = mb_strtolower((string) $categoryName);
+        $category = mb_strtolower(trim((string) $categoryName));
         $code = null;
-        $label = 'Expense Payable Clearing';
-        if (strpos($category, 'salary') !== false || strpos($category, 'wage') !== false) {
+        $label = null;
+        $known = [
+            'ta da' => 'TA DA Payable', 'eid bonus' => 'Eid Bonus Payable',
+            'incentive' => 'Incentive Payable', 'office supplies expenses' => 'Office Supplies Payable',
+            'profit share' => 'Profit Share Payable', 'publicity and promotion' => 'Publicity and Promotion Payable',
+            'tax renew' => 'TAX Renew Payable', 'company joint stock' => 'Company Joint Stock Payable',
+            'repair and maintenance expenses' => 'Repair & Maintenance Payable', 'product repair' => 'Product Repair Payable',
+            'product delivery' => 'Product Delivery Payable', 'canton fair' => 'Canton Fair Payable',
+            'md / director / cta' => 'MD Director CTA Payable', 'gmail' => 'Gmail Software Payable',
+            'office cost' => 'Office Cost Payable', 'administrative expenses' => 'Administrative Expenses Payable',
+            'laptop' => 'Laptop Asset Payable',
+        ];
+        if (isset($known[$category])) {
+            $label = $known[$category];
+        } elseif (strpos($category, 'salary') !== false || strpos($category, 'wage') !== false) {
             $code = '2116';
             $label = 'Salary Payable';
         } elseif (strpos($category, 'rent') !== false) {
@@ -609,11 +653,11 @@ class OperationalPostingService
             }
         }
 
-        return $this->ledgers->ensureLeafUnder(
-            $businessId,
-            $this->ledgers->control($businessId, '2450', 'expense', 'liability'),
-            'Expense Payable Clearing'
-        );
+        if ($label === null) {
+            $label = 'Expense Payable Clearing';
+        }
+
+        return $this->ledgers->subledger($businessId, $this->ledgers->control($businessId, '2450', 'expense', 'liability'), 'expense_payable', abs(crc32($label)), $label);
     }
 
     public function investment(InvestmentTransaction $entry, $isDeleted = false)

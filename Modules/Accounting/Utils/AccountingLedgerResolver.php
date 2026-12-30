@@ -200,7 +200,102 @@ class AccountingLedgerResolver
     {
         $contact = Contact::where('business_id', $businessId)->findOrFail($contactId);
         $parent = $this->control($businessId, '2000', 'payable', 'liability');
-        return $this->subledger($businessId, $parent, 'supplier', $contact->id, $this->supplierCompanyName($contact));
+        $name = $this->supplierCompanyName($contact);
+        $canonicalName = $this->supplierLedgerName($name);
+        if (in_array(mb_strtolower($canonicalName), ['stock item', 'suppliers', 'techsense bangladesh ltd'], true)) {
+            throw new \DomainException('Generic or own-company names are not supplier ledger names.');
+        }
+        if ($canonicalName !== $name) {
+            if (trim((string) $contact->supplier_business_name) !== '') $contact->supplier_business_name = $canonicalName;
+            else $contact->name = $canonicalName;
+            $contact->save();
+        }
+
+        $normalizedName = $this->normalizeName($canonicalName);
+        $named = AccountingAccount::where('business_id', $businessId)->where('parent_account_id', $parent->id)->where('is_control_ledger', false)
+            ->get()->filter(function ($account) use ($normalizedName) { return $this->normalizeName($account->name) === $normalizedName; });
+        $activeNamed = $named->where('status', 'active')->values();
+        if ($activeNamed->count() > 1) throw new \DomainException('More than one active supplier ledger matches '.$canonicalName.'.');
+        $target = $activeNamed->first() ?: $named->first();
+        $source = AccountingAccount::where('business_id', $businessId)->where('source_type', 'supplier')->where('source_id', $contact->id)->first();
+
+        if ($target) {
+            if ($source && (int) $source->id !== (int) $target->id) {
+                if ((int) $source->parent_account_id !== (int) $parent->id) {
+                    throw new \DomainException('The supplier contact has a ledger outside Trade & Other Payables.');
+                }
+                $this->mergeSupplierLedgerHistory($source, $target);
+            }
+            if ($target->status !== 'active') {
+                $target->status = 'active';
+                $target->save();
+            }
+            if (empty($target->source_type)) {
+                $target->source_type = 'supplier';
+                $target->source_id = $contact->id;
+                $target->save();
+            }
+            return $target;
+        }
+
+        if ($source) {
+            if ((int) $source->parent_account_id !== (int) $parent->id) {
+                throw new \DomainException('The supplier contact has a ledger outside Trade & Other Payables.');
+            }
+            if ($source->name !== $canonicalName) {
+                $source->name = $canonicalName;
+                $source->status = 'active';
+                $source->save();
+            }
+            return $source;
+        }
+
+        return $this->subledger($businessId, $parent, 'supplier', $contact->id, $canonicalName);
+    }
+
+    private function supplierLedgerName($name)
+    {
+        $name = trim((string) $name);
+        if (preg_match('/^\+[^+]+\+$/u', $name)) return $name;
+        if (preg_match('/^E\+L(?:\s|$)/iu', $name)) return 'E+L';
+        $protected = str_replace('E+L', 'E__PLUS__L', $name);
+        $first = preg_split('/\s*\/\s*|\s*\+\s*/u', $protected, 2)[0] ?? $protected;
+        return trim(str_replace('E__PLUS__L', 'E+L', $first));
+    }
+
+    private function mergeSupplierLedgerHistory(AccountingAccount $source, AccountingAccount $target)
+    {
+        DB::transaction(function () use ($source, $target) {
+            $source = AccountingAccount::where('business_id', $source->business_id)->lockForUpdate()->findOrFail($source->id);
+            $target = AccountingAccount::where('business_id', $target->business_id)->lockForUpdate()->findOrFail($target->id);
+            $before = DB::table('accounting_accounts_transactions')->where('accounting_account_id', $source->id)
+                ->selectRaw("COUNT(*) as lines, COALESCE(SUM(CASE WHEN type='debit' THEN amount ELSE 0 END),0) as debits, COALESCE(SUM(CASE WHEN type='credit' THEN amount ELSE 0 END),0) as credits")->first();
+            DB::table('accounting_accounts_transactions')->where('accounting_account_id', $source->id)->update(['accounting_account_id' => $target->id]);
+            if (DB::table('accounting_accounts_transactions')->where('accounting_account_id', $source->id)->count() !== 0) {
+                throw new \RuntimeException('Supplier duplicate journal lines remain after repointing.');
+            }
+            $after = DB::table('accounting_accounts_transactions')->where('accounting_account_id', $target->id)
+                ->selectRaw("COUNT(*) as lines, COALESCE(SUM(CASE WHEN type='debit' THEN amount ELSE 0 END),0) as debits, COALESCE(SUM(CASE WHEN type='credit' THEN amount ELSE 0 END),0) as credits")->first();
+            if ((int) $after->lines < (int) $before->lines || (float) $after->debits + 0.0001 < (float) $before->debits || (float) $after->credits + 0.0001 < (float) $before->credits) {
+                throw new \RuntimeException('Supplier duplicate journal totals were not preserved.');
+            }
+            if (DB::getSchemaBuilder()->hasTable('accounting_budgets')) {
+                foreach (DB::table('accounting_budgets')->where('accounting_account_id', $source->id)->get() as $budget) {
+                    $current = DB::table('accounting_budgets')->where('accounting_account_id', $target->id)->where('financial_year', $budget->financial_year)->first();
+                    if (! $current) {
+                        DB::table('accounting_budgets')->where('id', $budget->id)->update(['accounting_account_id' => $target->id]);
+                        continue;
+                    }
+                    $values = [];
+                    foreach (['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec','quarter_1','quarter_2','quarter_3','quarter_4','yearly'] as $column) $values[$column] = (float)$current->{$column} + (float)$budget->{$column};
+                    DB::table('accounting_budgets')->where('id', $current->id)->update($values);
+                    DB::table('accounting_budgets')->where('id', $budget->id)->delete();
+                }
+            }
+            AccountingAccount::where('parent_account_id', $source->id)->update(['parent_account_id' => $target->id]);
+            $source->status = 'inactive';
+            $source->save();
+        }, 3);
     }
 
     /** Resolve the inventory asset used when receiving stock purchases. */
@@ -300,6 +395,20 @@ class AccountingLedgerResolver
     protected function nextUnusedCode($businessId, $parentCode)
     {
         [$prefix, $minimumWidth] = $this->seriesForParent($parentCode);
+        if ((string) $parentCode === '2000') {
+            $lastSequence = 0;
+            AccountingAccount::where('business_id', $businessId)->where('gl_code', 'like', $prefix.'%')->pluck('gl_code')
+                ->each(function ($code) use ($prefix, $minimumWidth, &$lastSequence) {
+                    if (preg_match('/^'.preg_quote($prefix, '/').'([0-9]{'.$minimumWidth.'})$/', (string) $code, $matches)) {
+                        $lastSequence = max($lastSequence, (int) $matches[1]);
+                    }
+                });
+            for ($i = $lastSequence + 1; $i <= self::MAX_SUBLEDGER_SEQUENCE; $i++) {
+                $candidate = $prefix.str_pad((string) $i, $minimumWidth, '0', STR_PAD_LEFT);
+                if (! AccountingAccount::where('business_id', $businessId)->where('gl_code', $candidate)->exists()) return $candidate;
+            }
+            throw new \DomainException('Supplier GL series is full after code '.$prefix.str_pad((string) $lastSequence, $minimumWidth, '0', STR_PAD_LEFT).'.');
+        }
         $used = [];
         AccountingAccount::where('business_id', $businessId)->where('gl_code', 'like', $prefix.'%')
             ->pluck('gl_code')->each(function ($code) use ($prefix, $minimumWidth, &$used) {

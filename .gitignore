@@ -13,3 +13,4 @@ npm-debug.log
 .phpunit.result.cache
 /storage/framework/cache/data/
 /storage/logs/
+/tmp/
