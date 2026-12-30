@@ -2,7 +2,9 @@
 
 namespace Modules\Accounting\Http\Controllers;
 
+use App\Business;
 use App\Utils\ModuleUtil;
+use DB;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Routing\Controller;
@@ -51,7 +53,7 @@ class AccountTypeController extends Controller
             $query = AccountingAccountType::where('account_type', request()->input('account_type'))
                         ->forBusiness($business_id)
                         ->with('parent')
-                        ->select(['name', 'description', 'id', 'business_id', 'parent_id', 'account_primary_type']);
+                        ->select(['name', 'description', 'id', 'business_id', 'parent_id', 'account_primary_type', 'chart_code', 'report_group', 'account_type']);
 
             return Datatables::of($query)
                 ->editColumn('name', function ($row) {
@@ -66,7 +68,9 @@ class AccountTypeController extends Controller
                     return $html;
                 })
                 ->editColumn('account_primary_type', function ($row) {
-                    return __('accounting::lang.'.$row->account_primary_type);
+                    if ($row->account_type === 'account_class') return ucfirst(str_replace('_', ' ', (string) $row->report_group));
+                    $types = AccountingAccountType::accounting_primary_type($row->business_id);
+                    return $types[$row->account_primary_type]['label'] ?? __('accounting::lang.'.$row->account_primary_type);
                 })
                 ->addColumn('parent_type', function ($row) {
                     if (! empty($row->parent_id)) {
@@ -120,27 +124,94 @@ class AccountTypeController extends Controller
         $this->authorizeAccountTypeManagement($business_id);
 
         try {
-            $input = $request->only(['name', 'description', 'account_type']);
+            DB::beginTransaction();
+            Business::whereKey($business_id)->lockForUpdate()->firstOrFail();
+            $request->validate([
+                'name' => 'required|string|max:191',
+                'account_type' => 'required|in:account_class,sub_type,detail_type',
+            ]);
+            $input = $request->only(['name', 'description', 'account_type', 'chart_code', 'report_group']);
             $input['business_id'] = $business_id;
             $input['created_by'] = $request->session()->get('user.id');
-            $input['parent_id'] = ($input['account_type'] == 'detail_type') ? $request->input('parent_id') : null;
 
-            $input['account_primary_type'] = ($input['account_type'] == 'sub_type') ? $request->input('account_primary_type') : null;
-
-            if (AccountingAccountType::usesOnlyAccrualChart($business_id)
-                && ($input['account_type'] !== 'detail_type'
-                    || ! AccountingAccountType::where('business_id', $business_id)->where('account_type', 'sub_type')->whereKey($input['parent_id'])->exists())) {
-                return ['success' => false, 'msg' => __('accounting::lang.choose_pdf_account_group')];
+            if ($input['account_type'] === 'account_class') {
+                $input['parent_id'] = null;
+                $input['report_group'] = $request->input('report_group');
+                if (! in_array($input['report_group'], ['asset', 'liability', 'equity', 'revenue', 'expenses', 'cost_of_goods_sold', 'non_operating_income', 'finance_costs'], true)) {
+                    DB::rollBack();
+                    return ['success' => false, 'msg' => 'Choose a valid report section for the account class.'];
+                }
+                [$rangeStart, $rangeEnd] = $this->parseCodeRange($request->input('chart_code'));
+                $this->assertClassRangeAvailable($business_id, $rangeStart, $rangeEnd);
+                $slug = \Illuminate\Support\Str::slug($input['name'], '_');
+                if ($slug === '') $slug = substr(sha1($input['name']), 0, 12);
+                $key = 'custom_'.$slug;
+                if (AccountingAccountType::where('business_id', $business_id)->where('account_type', 'account_class')->where('account_primary_type', $key)->exists()
+                    || array_key_exists($key, AccountingAccountType::accounting_primary_type($business_id))) {
+                    DB::rollBack();
+                    return ['success' => false, 'msg' => 'An account class with this name already exists.'];
+                }
+                foreach (config('accounting.accrual_chart') as $standardClass) {
+                    if (mb_strtolower(trim($standardClass[0])) === mb_strtolower(trim($input['name']))) {
+                        DB::rollBack();
+                        return ['success' => false, 'msg' => 'An account class with this name already exists.'];
+                    }
+                }
+                $input['account_primary_type'] = $key;
+                $input['chart_code'] = $rangeStart.'-'.$rangeEnd;
+            } elseif ($input['account_type'] === 'sub_type') {
+                $input['parent_id'] = null;
+                $classKey = (string) $request->input('account_primary_type');
+                if (! array_key_exists($classKey, AccountingAccountType::accounting_primary_type($business_id))) {
+                    DB::rollBack();
+                    return ['success' => false, 'msg' => 'Choose a valid account class.'];
+                }
+                $input['account_primary_type'] = $classKey;
+                if (AccountingAccountType::usesOnlyAccrualChart($business_id) || $request->filled('chart_code')) {
+                    [$rangeStart, $rangeEnd] = $this->parseCodeRange($request->input('chart_code'));
+                    $this->assertGroupRangeInsideClass($business_id, $classKey, $rangeStart, $rangeEnd);
+                    $input['chart_code'] = $rangeStart.'-'.$rangeEnd;
+                } else {
+                    $input['chart_code'] = null;
+                }
+                $input['report_group'] = null;
+            } else {
+                $input['parent_id'] = $request->input('parent_id');
+                $parent = AccountingAccountType::where('business_id', $business_id)
+                    ->where('account_type', 'sub_type')->find($input['parent_id']);
+                if (! $parent) {
+                    DB::rollBack();
+                    return ['success' => false, 'msg' => __('accounting::lang.choose_pdf_account_group')];
+                }
+                $input['account_primary_type'] = $parent->account_primary_type;
+                $input['chart_code'] = null;
+                $input['report_group'] = null;
             }
 
             $input['show_balance'] = ($input['account_type'] == 'sub_type') ? 1 : 0;
 
+            $duplicate = AccountingAccountType::where('business_id', $business_id)
+                ->where('account_type', $input['account_type'])
+                ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($input['name']))])
+                ->when($input['account_type'] === 'sub_type', function ($query) use ($input) { $query->where('account_primary_type', $input['account_primary_type']); })
+                ->when($input['account_type'] === 'detail_type', function ($query) use ($input) { $query->where('parent_id', $input['parent_id']); })
+                ->exists();
+            if ($duplicate) {
+                DB::rollBack();
+                return ['success' => false, 'msg' => 'A level with this name already exists under the selected parent.'];
+            }
+
             $account_type = AccountingAccountType::create($input);
+            DB::commit();
             $output = ['success' => true,
                 'data' => $account_type,
                 'msg' => __('lang_v1.added_success'),
             ];
+        } catch (\DomainException $e) {
+            if (DB::transactionLevel() > 0) DB::rollBack();
+            $output = ['success' => false, 'msg' => $e->getMessage()];
         } catch (\Exception $e) {
+            if (DB::transactionLevel() > 0) DB::rollBack();
             \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());
 
             $output = ['success' => false,
@@ -149,6 +220,61 @@ class AccountTypeController extends Controller
         }
 
         return $output;
+    }
+
+    private function parseCodeRange($value)
+    {
+        $parts = preg_split('/\D+/', trim((string) $value), -1, PREG_SPLIT_NO_EMPTY);
+        if (! in_array(count($parts), [1, 2], true) || collect($parts)->contains(function ($part) { return strlen($part) !== 4; })) {
+            throw new \DomainException('Enter a four-digit code range, for example 1200-1299.');
+        }
+        $start = (int) $parts[0];
+        $end = isset($parts[1]) ? (int) $parts[1] : $start;
+        if ($end < $start) throw new \DomainException('Code range end must be greater than or equal to its start.');
+        return [$start, $end];
+    }
+
+    private function assertClassRangeAvailable($businessId, $start, $end)
+    {
+        $ranges = [];
+        foreach (config('accounting.accrual_chart') as $definition) {
+            $ranges[] = $definition[1];
+        }
+        foreach (AccountingAccountType::where('business_id', $businessId)->where('account_type', 'account_class')->pluck('chart_code') as $range) {
+            $ranges[] = $range;
+        }
+        foreach ($ranges as $range) {
+            try { [$otherStart, $otherEnd] = $this->parseCodeRange($range); } catch (\Throwable $e) { continue; }
+            if ($start <= $otherEnd && $end >= $otherStart) {
+                throw new \DomainException('This code range overlaps an existing account class.');
+            }
+        }
+        foreach (AccountingAccount::where('business_id', $businessId)->pluck('gl_code') as $code) {
+            if (preg_match('/^\d{4}$/', (string) $code) && (int) $code >= $start && (int) $code <= $end) {
+                throw new \DomainException('This code range overlaps an existing control ledger code.');
+            }
+        }
+    }
+
+    private function assertGroupRangeInsideClass($businessId, $classKey, $start, $end)
+    {
+        $class = AccountingAccountType::where('business_id', $businessId)->where('account_type', 'account_class')->where('account_primary_type', $classKey)->first();
+        $classRange = $class ? $class->chart_code : (config('accounting.accrual_chart.'.$classKey)[1] ?? null);
+        if (! $classRange) throw new \DomainException('Account class code range is missing.');
+        [$classStart, $classEnd] = $this->parseCodeRange($classRange);
+        if ($start < $classStart || $end > $classEnd) throw new \DomainException('Group range must stay inside the selected account class range.');
+
+        $existing = AccountingAccountType::where('business_id', $businessId)->where('account_type', 'sub_type')->where('account_primary_type', $classKey)->pluck('chart_code');
+        foreach ($existing as $range) {
+            if (! $range) continue;
+            [$otherStart, $otherEnd] = $this->parseCodeRange($range);
+            if ($start <= $otherEnd && $end >= $otherStart) throw new \DomainException('This code range overlaps an existing group in the selected class.');
+        }
+        foreach (AccountingAccount::where('business_id', $businessId)->pluck('gl_code') as $code) {
+            if (preg_match('/^\d{4}$/', (string) $code) && (int) $code >= $start && (int) $code <= $end) {
+                throw new \DomainException('This code range overlaps an existing control ledger code.');
+            }
+        }
     }
 
     /**
@@ -196,6 +322,8 @@ class AccountTypeController extends Controller
         $this->authorizeAccountTypeManagement($business_id);
 
         try {
+            DB::beginTransaction();
+            Business::whereKey($business_id)->lockForUpdate()->firstOrFail();
             $input = $request->only(['name', 'description']);
 
             $account_type = AccountingAccountType::where('business_id', $business_id)
@@ -211,20 +339,24 @@ class AccountTypeController extends Controller
                 $oldParent = AccountingAccountType::where('business_id', $business_id)->find($account_type->parent_id);
 
                 if ($oldParent && $oldParent->account_primary_type !== $newParent->account_primary_type) {
+                    DB::rollBack();
                     return ['success' => false, 'msg' => 'Detail type can only move within its existing account class.'];
                 }
                 if ($this->isTypeInUse($business_id, $account_type->id) && (int) $account_type->parent_id !== (int) $newParent->id) {
+                    DB::rollBack();
                     return ['success' => false, 'msg' => 'This detail type is already used by accounts or journal history. Create a migration preview before moving it.'];
                 }
                 $input['parent_id'] = $newParent->id;
             }
 
             $account_type->update($input);
+            DB::commit();
             $output = ['success' => true,
                 'data' => $account_type,
                 'msg' => __('lang_v1.updated_success'),
             ];
         } catch (\Exception $e) {
+            if (DB::transactionLevel() > 0) DB::rollBack();
             \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());
 
             $output = ['success' => false,
@@ -243,6 +375,12 @@ class AccountTypeController extends Controller
      */
     private function isTypeInUse($business_id, $id)
     {
+        $type = AccountingAccountType::where('business_id', $business_id)->find($id);
+        if ($type && $type->account_type === 'account_class') {
+            return AccountingAccount::where('business_id', $business_id)
+                ->where('account_primary_type', $type->account_primary_type)->exists();
+        }
+
         return AccountingAccount::where('business_id', $business_id)
             ->where(function ($query) use ($id) {
                 $query->where('account_sub_type_id', $id)->orWhere('detail_type_id', $id);

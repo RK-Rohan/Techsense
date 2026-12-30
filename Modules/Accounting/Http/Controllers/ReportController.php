@@ -185,15 +185,24 @@ class ReportController extends Controller
 
         $accounts = AccountingAccount::join('accounting_accounts_transactions as AAT',
                                 'AAT.accounting_account_id', '=', 'accounting_accounts.id')
-                            ->where('business_id', $business_id)
+                            ->leftJoin('accounting_accounts as control', 'control.id', '=', 'accounting_accounts.parent_account_id')
+                            ->leftJoin('accounting_account_types as account_group', 'account_group.id', '=', 'accounting_accounts.account_sub_type_id')
+                            ->leftJoin('accounting_account_types as account_class', function ($join) {
+                                $join->on('account_class.account_primary_type', '=', 'accounting_accounts.account_primary_type')
+                                    ->on('account_class.business_id', '=', 'accounting_accounts.business_id')
+                                    ->where('account_class.account_type', '=', 'account_class');
+                            })
+                            ->where('accounting_accounts.business_id', $business_id)
                             ->whereDate('AAT.operation_date', '>=', $start_date)
                             ->whereDate('AAT.operation_date', '<=', $end_date)
                             ->select(
                                 DB::raw("SUM(IF(AAT.type = 'credit', AAT.amount, 0)) as credit_balance"),
                                 DB::raw("SUM(IF(AAT.type = 'debit', AAT.amount, 0)) as debit_balance"),
-                                'accounting_accounts.name'
+                                'accounting_accounts.id', 'accounting_accounts.gl_code', 'accounting_accounts.name',
+                                'account_group.name as group_name', 'control.name as control_name',
+                                DB::raw('COALESCE(account_class.name, accounting_accounts.account_primary_type) as class_name')
                             )
-                            ->groupBy('accounting_accounts.name')
+                            ->groupBy('accounting_accounts.id', 'accounting_accounts.gl_code', 'accounting_accounts.name', 'account_group.name', 'control.name', 'account_class.name', 'accounting_accounts.account_primary_type')
                             ->get();
 
         return view('accounting::report.trial_balance')
@@ -230,36 +239,54 @@ class ReportController extends Controller
                                 'AAT.accounting_account_id', '=', 'accounting_accounts.id')
                     ->join('accounting_account_types as AATP',
                                 'AATP.id', '=', 'accounting_accounts.account_sub_type_id')
+                    ->leftJoin('accounting_accounts as control', 'control.id', '=', 'accounting_accounts.parent_account_id')
+                    ->leftJoin('accounting_account_types as account_class', function ($join) {
+                        $join->on('account_class.account_primary_type', '=', 'accounting_accounts.account_primary_type')
+                            ->on('account_class.business_id', '=', 'accounting_accounts.business_id')
+                            ->where('account_class.account_type', '=', 'account_class');
+                    })
                     ->whereDate('AAT.operation_date', '>=', $start_date)
                     ->whereDate('AAT.operation_date', '<=', $end_date)
-                    ->select(DB::raw($balance_formula), 'accounting_accounts.name', 'AATP.name as sub_type')
+                    ->select(DB::raw($balance_formula), 'accounting_accounts.id', 'accounting_accounts.gl_code', 'accounting_accounts.name', 'AATP.name as sub_type', 'control.name as control_name', DB::raw('COALESCE(account_class.name, accounting_accounts.account_primary_type) as class_name'))
                     ->where('accounting_accounts.business_id', $business_id)
-                    ->whereIn('accounting_accounts.account_primary_type', ['asset'])
-                    ->groupBy('accounting_accounts.name')
+                    ->where(function ($query) { $query->where('accounting_accounts.account_primary_type', 'asset')->orWhere('account_class.report_group', 'asset'); })
+                    ->groupBy('accounting_accounts.id', 'accounting_accounts.gl_code', 'accounting_accounts.name', 'AATP.name', 'control.name', 'account_class.name', 'accounting_accounts.account_primary_type')
                     ->get();
 
         $liabilities = AccountingAccount::join('accounting_accounts_transactions as AAT',
                                 'AAT.accounting_account_id', '=', 'accounting_accounts.id')
                     ->join('accounting_account_types as AATP',
                                 'AATP.id', '=', 'accounting_accounts.account_sub_type_id')
+                    ->leftJoin('accounting_accounts as control', 'control.id', '=', 'accounting_accounts.parent_account_id')
+                    ->leftJoin('accounting_account_types as account_class', function ($join) {
+                        $join->on('account_class.account_primary_type', '=', 'accounting_accounts.account_primary_type')
+                            ->on('account_class.business_id', '=', 'accounting_accounts.business_id')
+                            ->where('account_class.account_type', '=', 'account_class');
+                    })
                     ->whereDate('AAT.operation_date', '>=', $start_date)
                     ->whereDate('AAT.operation_date', '<=', $end_date)
-                    ->select(DB::raw($balance_formula), 'accounting_accounts.name', 'AATP.name as sub_type')
+                    ->select(DB::raw($balance_formula), 'accounting_accounts.id', 'accounting_accounts.gl_code', 'accounting_accounts.name', 'AATP.name as sub_type', 'control.name as control_name', DB::raw('COALESCE(account_class.name, accounting_accounts.account_primary_type) as class_name'))
                     ->where('accounting_accounts.business_id', $business_id)
-                    ->whereIn('accounting_accounts.account_primary_type', ['liability'])
-                    ->groupBy('accounting_accounts.name')
+                    ->where(function ($query) { $query->where('accounting_accounts.account_primary_type', 'liability')->orWhere('account_class.report_group', 'liability'); })
+                    ->groupBy('accounting_accounts.id', 'accounting_accounts.gl_code', 'accounting_accounts.name', 'AATP.name', 'control.name', 'account_class.name', 'accounting_accounts.account_primary_type')
                     ->get();
 
         $equities = AccountingAccount::join('accounting_accounts_transactions as AAT',
                                 'AAT.accounting_account_id', '=', 'accounting_accounts.id')
                     ->join('accounting_account_types as AATP',
                                 'AATP.id', '=', 'accounting_accounts.account_sub_type_id')
+                    ->leftJoin('accounting_accounts as control', 'control.id', '=', 'accounting_accounts.parent_account_id')
+                    ->leftJoin('accounting_account_types as account_class', function ($join) {
+                        $join->on('account_class.account_primary_type', '=', 'accounting_accounts.account_primary_type')
+                            ->on('account_class.business_id', '=', 'accounting_accounts.business_id')
+                            ->where('account_class.account_type', '=', 'account_class');
+                    })
                     ->whereDate('AAT.operation_date', '>=', $start_date)
                     ->whereDate('AAT.operation_date', '<=', $end_date)
-                    ->select(DB::raw($balance_formula), 'accounting_accounts.name', 'AATP.name as sub_type')
+                    ->select(DB::raw($balance_formula), 'accounting_accounts.id', 'accounting_accounts.gl_code', 'accounting_accounts.name', 'AATP.name as sub_type', 'control.name as control_name', DB::raw('COALESCE(account_class.name, accounting_accounts.account_primary_type) as class_name'))
                     ->where('accounting_accounts.business_id', $business_id)
-                    ->whereIn('accounting_accounts.account_primary_type', ['equity'])
-                    ->groupBy('accounting_accounts.name')
+                    ->where(function ($query) { $query->where('accounting_accounts.account_primary_type', 'equity')->orWhere('account_class.report_group', 'equity'); })
+                    ->groupBy('accounting_accounts.id', 'accounting_accounts.gl_code', 'accounting_accounts.name', 'AATP.name', 'control.name', 'account_class.name', 'accounting_accounts.account_primary_type')
                     ->get();
 
         return view('accounting::report.balance_sheet')

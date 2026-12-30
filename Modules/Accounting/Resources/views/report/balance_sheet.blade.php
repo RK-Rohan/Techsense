@@ -53,7 +53,7 @@
                                         @endphp
 
                                         <tr>
-                                            <th>{{$asset->name}}</th>
+                                            <th>{{$asset->class_name}} / {{$asset->sub_type}} / @if($asset->control_name){{$asset->control_name}} / @endif{{$asset->gl_code}} {{$asset->name}}</th>
                                             <td>@format_currency($asset->balance)</td>
                                         </tr>
                                     @endforeach
@@ -69,7 +69,7 @@
                                         @endphp
 
                                         <tr>
-                                            <th>{{$liability->name}}</th>
+                                            <th>{{$liability->class_name}} / {{$liability->sub_type}} / @if($liability->control_name){{$liability->control_name}} / @endif{{$liability->gl_code}} {{$liability->name}}</th>
                                             <td>@format_currency($liability->balance)</td>
                                         </tr>
                                     @endforeach
@@ -80,7 +80,7 @@
                                         @endphp
                                         
                                         <tr>
-                                            <th>{{$equity->name}}</th>
+                                            <th>{{$equity->class_name}} / {{$equity->sub_type}} / @if($equity->control_name){{$equity->control_name}} / @endif{{$equity->gl_code}} {{$equity->name}}</th>
                                             <td>@format_currency($equity->balance)</td>
                                         </tr>
                                     @endforeach

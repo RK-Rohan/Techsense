@@ -56,8 +56,8 @@
                                         @if($account->is_control_ledger)
                                             @php($addPostingAccountUrl = route('chart-of-accounts.create', ['control_ledger_id' => $account->id]))
                                             <a class="btn btn-xs btn-default text-primary btn-modal"
-                                                title="{{ __('accounting::lang.add_posting_account') }}"
-                                                aria-label="{{ __('accounting::lang.add_posting_account') }}"
+                                                title="Add Subledger / Posting Account"
+                                                aria-label="Add Subledger / Posting Account"
                                                 href="{{ $addPostingAccountUrl }}" data-href="{{ $addPostingAccountUrl }}"
                                                 data-container="#create_account_modal">
                                                 <i class="fas fa-plus" aria-hidden="true"></i></a>

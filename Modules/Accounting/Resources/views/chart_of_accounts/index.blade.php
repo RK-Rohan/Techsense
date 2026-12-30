@@ -43,6 +43,12 @@
             @component('components.widget', ['class' => 'box-solid'])
             @slot('tool')
                 <div class="box-tools">
+                    @if($has_accrual_chart)
+                        <a class="tw-dw-btn tw-dw-btn-outline tw-dw-btn-primary btn-modal"
+                            href="{{route('chart-of-accounts.create', ['level' => 'control'])}}"
+                            data-href="{{route('chart-of-accounts.create', ['level' => 'control'])}}"
+                            data-container="#create_account_modal">Add Control Ledger</a>
+                    @endif
                     @if(!$has_accrual_chart)
                         <form method="POST" action="{{ route('accounting.import-accrual-chart') }}" class="inline"
                               onsubmit="return confirm(this.dataset.confirm)" data-confirm="{{ __('accounting::lang.import_accrual_chart_help') }}">

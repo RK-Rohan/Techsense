@@ -66,7 +66,7 @@ class AccountingAccount extends Model
                         ->where('status', 'active')
                         ->where('is_control_ledger', false);
         if ($with_data) {
-            $account_types = AccountingAccountType::accounting_primary_type();
+            $account_types = AccountingAccountType::accounting_primary_type($business_id);
 
             if (! empty($q)) {
                 $query->where(function ($query) use ($q) {

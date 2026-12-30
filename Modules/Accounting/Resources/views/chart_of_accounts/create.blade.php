@@ -11,7 +11,19 @@
     <div class="modal-body">
         <div class="row">
             <div class="col-md-12">
-                @if($control_ledger)
+                {!! Form::hidden('level', $level ?? 'posting') !!}
+                @if(($level ?? '') === 'control')
+                    <div class="form-group">
+                        {!! Form::label('account_sub_type_id', __('accounting::lang.account_group') . ':*') !!}
+                        <select name="account_sub_type_id" class="form-control" required>
+                            <option value="">@lang('messages.please_select')</option>
+                            @foreach($control_groups as $group)
+                                <option value="{{$group->id}}">{{$group->account_type_name}} ({{$group->chart_code}})</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <p class="help-block">Control code must be inside the selected group range. Posting ledgers get the group’s 500-code prefix automatically.</p>
+                @elseif($control_ledger)
                     {!! Form::hidden('account_primary_type', $control_ledger->account_primary_type) !!}
                     {!! Form::hidden('account_sub_type_id', $control_ledger->account_sub_type_id) !!}
                     {!! Form::hidden('parent_account_id', $control_ledger->id) !!}
@@ -55,7 +67,9 @@
                 </div>
                 <div class="form-group">
                     {!! Form::label('gl_code', __( 'accounting::lang.gl_code' ) . ':') !!}
-                    @if($pdf_chart_only || $control_ledger)
+                    @if(($level ?? '') === 'control')
+                        {!! Form::text('gl_code', null, ['class' => 'form-control', 'required', 'inputmode' => 'numeric', 'pattern' => '[0-9]{4}']); !!}
+                    @elseif($pdf_chart_only || $control_ledger)
                         {!! Form::text('gl_code', $next_gl_code, ['class' => 'form-control', 'readonly',
                             'data-auto-gl-code' => true]); !!}
                         <p class="help-block">{{ __($control_ledger && !$next_gl_code

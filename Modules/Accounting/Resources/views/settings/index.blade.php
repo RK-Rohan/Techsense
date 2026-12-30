@@ -22,8 +22,11 @@
 					</li>
 
 					<li>
+						<a href="#account_class_tab" data-toggle="tab" aria-expanded="true">Account Classes</a>
+					</li>
+					<li>
 						<a href="#sub_type_tab" data-toggle="tab" aria-expanded="true">
-							@lang('accounting::lang.account_sub_type')
+							Account Groups
 						</a>
 					</li>
 					<li>
@@ -247,20 +250,30 @@
 
 
 
+					<div class="tab-pane" id="account_class_tab">
+						<div class="row">
+							<div class="col-md-12">
+								<button type="button" class="tw-dw-btn tw-dw-btn-primary tw-text-white pull-right" id="add_account_class">Add Account Class</button>
+							</div>
+							<div class="col-md-12"><br>
+								<table class="table table-bordered table-striped" id="account_class_table" style="width:100%">
+									<thead><tr><th>Account Class</th><th>Code Range</th><th>Report Section</th><th>Action</th></tr></thead>
+								</table>
+							</div>
+						</div>
+					</div>
 					<div class="tab-pane" id="sub_type_tab">
 						<div class="row">
 							<div class="col-md-12">
-								@unless($pdf_chart_only)
-								<button class="tw-dw-btn tw-bg-gradient-to-r tw-from-indigo-600 tw-to-blue-500 tw-font-bold tw-text-white tw-border-none tw-rounded-full pull-right"id="add_account_sub_type" >
+								<button class="tw-dw-btn tw-bg-gradient-to-r tw-from-indigo-600 tw-to-blue-500 tw-font-bold tw-text-white tw-border-none tw-rounded-full pull-right" id="add_account_sub_type" >
 									<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
 										stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
 										class="icon icon-tabler icons-tabler-outline icon-tabler-plus">
 										<path stroke="none" d="M0 0h24v24H0z" fill="none" />
 										<path d="M12 5l0 14" />
 										<path d="M5 12l14 0" />
-									</svg> @lang('messages.add')
+									</svg> Add Group
 								</button>
-								@endunless
 							</div>
 							<div class="col-md-12">
 								<br>
@@ -273,6 +286,7 @@
 											<th>
 												@lang('accounting::lang.account_type')
 											</th>
+											<th>Code Range</th>
 											<th>
 												@lang('messages.action')
 											</th>
@@ -334,12 +348,25 @@
 
 <script type="text/javascript">
 	$(document).ready(function() {
+		account_class_table = $('#account_class_table').DataTable({
+			processing: true,
+			serverSide: true,
+			ajax: "{{action([\Modules\Accounting\Http\Controllers\AccountTypeController::class, 'index'])}}?account_type=account_class",
+			columnDefs: [{ targets: 3, orderable: false, searchable: false }],
+			columns: [
+				{ data: 'name', name: 'name' },
+				{ data: 'chart_code', name: 'chart_code' },
+				{ data: 'account_primary_type', name: 'account_primary_type' },
+				{ data: 'action', name: 'action' }
+			]
+		});
+
 		account_sub_type_table = $('#account_sub_type_table').DataTable({
 			processing: true,
 			serverSide: true,
 			ajax: "{{action([\Modules\Accounting\Http\Controllers\AccountTypeController::class, 'index'])}}?account_type=sub_type",
 			columnDefs: [{
-				targets: [2],
+				targets: [3],
 				className: 'text-nowrap',
 				orderable: false,
 				searchable: false,
@@ -352,6 +379,7 @@
 					data: 'account_primary_type',
 					name: 'account_primary_type'
 				},
+				{ data: 'chart_code', name: 'chart_code' },
 				{
 					data: 'action',
 					name: 'action'
@@ -388,16 +416,26 @@
 			],
 		});
 
-		$('a[href="#sub_type_tab"], a[href="#detail_type_tab"]').on('shown.bs.tab', function () {
+		$('a[href="#account_class_tab"], a[href="#sub_type_tab"], a[href="#detail_type_tab"]').on('shown.bs.tab', function () {
 			$.fn.dataTable.tables({ visible: true, api: true }).columns.adjust();
+		});
+
+		$('#add_account_class').click(function() {
+			$('#account_type').val('account_class');
+			$('#account_type_title').text('Add Account Class');
+			$('#description_div, #parent_id_div, #account_type_div').addClass('hide');
+			$('#chart_code_div, #report_group_div').removeClass('hide');
+			$('#create_account_type_modal').modal('show');
 		});
 
 		$('#add_account_sub_type').click(function() {
 			$('#account_type').val('sub_type')
-			$('#account_type_title').text("{{__('accounting::lang.add_account_sub_type')}}");
+			$('#account_type_title').text('Add Account Group');
 			$('#description_div').addClass('hide');
 			$('#parent_id_div').addClass('hide');
 			$('#account_type_div').removeClass('hide');
+			$('#chart_code_div').removeClass('hide');
+			$('#report_group_div').addClass('hide');
 			$('#create_account_type_modal').modal('show');
 		});
 
@@ -407,6 +445,7 @@
 			$('#description_div').removeClass('hide');
 			$('#parent_id_div').removeClass('hide');
 			$('#account_type_div').addClass('hide');
+			$('#chart_code_div, #report_group_div').addClass('hide');
 			$('#create_account_type_modal').modal('show');
 		})
 	});
@@ -429,6 +468,10 @@
 					toastr.success(result.msg);
 					if (result.data.account_type == 'sub_type') {
 						account_sub_type_table.ajax.reload();
+						$('#parent_id').append(new Option(result.data.name, result.data.id));
+					} else if (result.data.account_type == 'account_class') {
+						account_class_table.ajax.reload();
+						$('#account_primary_type').append(new Option(result.data.name + ' (' + result.data.chart_code + ')', result.data.account_primary_type));
 					} else {
 						detail_type_table.ajax.reload();
 					}

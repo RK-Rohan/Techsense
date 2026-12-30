@@ -48,6 +48,27 @@
               </div>
             </div>
         </div>
+        <div class="row hide" id="chart_code_div">
+            <div class="col-md-12">
+                <div class="form-group">
+                    {!! Form::label('chart_code', 'Code range:*') !!}
+                    {!! Form::text('chart_code', null, ['class' => 'form-control', 'placeholder' => 'Example: 1200-1299']); !!}
+                    <p class="help-block">Ranges must stay within the selected class and cannot overlap another class or group.</p>
+                </div>
+            </div>
+        </div>
+        <div class="row hide" id="report_group_div">
+            <div class="col-md-12">
+                <div class="form-group">
+                    {!! Form::label('report_group', 'Report section:*') !!}
+                    {!! Form::select('report_group', [
+                        'asset' => 'Assets', 'liability' => 'Liabilities', 'equity' => 'Equity',
+                        'revenue' => 'Revenue', 'expenses' => 'Expenses', 'cost_of_goods_sold' => 'Cost of Goods Sold',
+                        'non_operating_income' => 'Non-operating income', 'finance_costs' => 'Finance costs',
+                    ], null, ['class' => 'form-control', 'placeholder' => 'Choose report section']); !!}
+                </div>
+            </div>
+        </div>
         <div class="row" id="description_div">
             <div class="col-md-12">
                 <div class="form-group">

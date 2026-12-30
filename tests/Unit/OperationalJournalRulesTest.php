@@ -448,6 +448,39 @@ class OperationalJournalRulesTest extends TestCase
         $this->assertLineIn($purchasePaymentLines, $this->accountId('1002'), 'credit', 1050);
         $this->assertBalanced();
 
+        DB::table('transaction_payments')->insert([
+            'id' => 59, 'business_id' => 1, 'transaction_id' => null, 'amount' => 250,
+            'method' => 'bank_transfer', 'account_id' => 4, 'payment_ref_no' => 'SUP-ADV-TEST',
+            'paid_on' => '2026-12-30 00:00:00', 'created_by' => 1, 'is_return' => false,
+            'is_advance' => true, 'payment_for' => 8, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $posting->payment(TransactionPayment::findOrFail(59));
+        $advanceMapping = DB::table('accounting_journal_sources')->where('source_type', 'transaction_payment')
+            ->where('source_id', 59)->where('purpose', 'advance')->value('current_mapping_id');
+        $supplierAdvanceId = AccountingAccount::where('source_type', 'supplier_advance')->where('source_id', 8)->value('id');
+        $this->assertLineIn(DB::table('accounting_accounts_transactions')->where('acc_trans_mapping_id', $advanceMapping)->get(), $supplierAdvanceId, 'debit', 250, 'supplier', 8);
+        $this->assertLineIn(DB::table('accounting_accounts_transactions')->where('acc_trans_mapping_id', $advanceMapping)->get(), $this->accountId('1002'), 'credit', 250);
+
+        DB::table('shipping_lines')->insert(['id' => 4, 'business_id' => 1, 'name' => 'Hand Carry', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('transactions')->insert([
+            'id' => 36, 'business_id' => 1, 'type' => 'purchase', 'status' => 'received', 'contact_id' => 8,
+            'transaction_date' => '2026-12-30 00:00:00', 'created_by' => 1, 'total_before_tax' => 50,
+            'final_total' => 90, 'shipping_charges' => 40, 'ref_no' => 'PO-HAND-CARRY',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('purchase_lines')->insert(['transaction_id' => 36, 'quantity' => 1, 'purchase_price' => 50, 'item_tax' => 0]);
+        DB::table('purchase_shipping_allocations')->insert([
+            'transaction_id' => 36, 'shipping_line_id' => 4, 'amount' => 40, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $posting->purchase(Transaction::findOrFail(36));
+        $handCarryLedgerId = AccountingAccount::where('source_type', 'shipping_line')->where('source_id', 4)->value('id');
+        $this->assertNotSame($carrierLedgerId, $handCarryLedgerId);
+        $this->assertSame('2113002', AccountingAccount::findOrFail($handCarryLedgerId)->gl_code);
+        $this->assertLine(36, $inventoryLedger->id, 'debit', 50);
+        $this->assertLine(36, $this->accountId('5004'), 'debit', 40);
+        $this->assertLine(36, $handCarryLedgerId, 'credit', 40, 'shipping_line', 4);
+        $this->assertBalanced();
+
         DB::table('expense_categories')->insert(['id' => 1, 'business_id' => 1, 'name' => 'Office Supplies', 'created_at' => now(), 'updated_at' => now()]);
         DB::table('transactions')->insert([
             'id' => 35, 'business_id' => 1, 'type' => 'expense', 'status' => 'final', 'expense_category_id' => 1,

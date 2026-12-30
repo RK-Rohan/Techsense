@@ -42,7 +42,7 @@ class AccountingAccountType extends Model
 
     public static function usesOnlyAccrualChart($business_id)
     {
-        $groups = static::where('business_id', $business_id)->whereNotNull('chart_code');
+        $groups = static::where('business_id', $business_id)->where('account_type', 'sub_type')->whereNotNull('chart_code');
         if (! $groups->exists()) {
             return false;
         }
@@ -84,9 +84,17 @@ class AccountingAccountType extends Model
         }
 
         if ($business_id !== null && static::usesOnlyAccrualChart($business_id)) {
-            return array_map(function ($class) {
+            $accounting_primary_type = array_map(function ($class) {
                 return ['label' => $class[0]];
             }, config('accounting.accrual_chart'));
+        }
+
+        if ($business_id !== null) {
+            foreach (static::where('business_id', $business_id)->where('account_type', 'account_class')->get() as $class) {
+                if ($class->account_primary_type) {
+                    $accounting_primary_type[$class->account_primary_type] = ['label' => $class->name];
+                }
+            }
         }
 
         return $accounting_primary_type;

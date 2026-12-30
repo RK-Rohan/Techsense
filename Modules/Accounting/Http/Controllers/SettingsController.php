@@ -48,6 +48,8 @@ class SettingsController extends Controller
         $account_sub_types = AccountingAccountType::where('account_type', 'sub_type')
                                     ->forBusiness($business_id)
                                     ->get();
+        $account_classes = AccountingAccountType::where('business_id', $business_id)
+                                    ->where('account_type', 'account_class')->get();
 
         $account_types = AccountingAccountType::accounting_primary_type($business_id);
         $pdf_chart_only = AccountingAccountType::usesOnlyAccrualChart($business_id);
@@ -58,7 +60,7 @@ class SettingsController extends Controller
 
          $expence_categories = ExpenseCategory::where('business_id', $business_id)->get();
 
-        return view('accounting::settings.index')->with(compact('account_sub_types', 'account_types', 'accounting_settings', 'business_locations', 'expence_categories', 'pdf_chart_only'));
+        return view('accounting::settings.index')->with(compact('account_sub_types', 'account_classes', 'account_types', 'accounting_settings', 'business_locations', 'expence_categories', 'pdf_chart_only'));
     }
 
     public function resetData()

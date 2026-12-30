@@ -58,12 +58,15 @@ class CoaController extends Controller
         $ledger_warnings = $ledgerResolver->seriesWarnings($business_id);
         $ledger_series = $ledgerResolver->seriesSchedule($business_id);
 
-        $has_accrual_chart = AccountingAccountType::where('business_id', $business_id)->whereNotNull('chart_code')->exists();
+        $has_accrual_chart = AccountingAccountType::where('business_id', $business_id)->where('account_type', 'sub_type')->whereNotNull('chart_code')->exists();
 
         if ($has_accrual_chart) {
             $chart_types = [];
             foreach (config('accounting.accrual_chart') as $type => [$label, $code]) {
                 $chart_types[$type] = ['label' => $label.' ('.$code.')'];
+            }
+            foreach (AccountingAccountType::where('business_id', $business_id)->where('account_type', 'account_class')->get() as $class) {
+                $chart_types[$class->account_primary_type] = ['label' => $class->name.' ('.$class->chart_code.')'];
             }
             $account_types = $chart_types + $account_types;
         }
@@ -135,7 +138,7 @@ class CoaController extends Controller
         $result = DB::transaction(function () use ($business_id, $chart) {
             Business::whereKey($business_id)->lockForUpdate()->firstOrFail();
 
-            if (AccountingAccountType::where('business_id', $business_id)->whereNotNull('chart_code')->exists()) {
+            if (AccountingAccountType::where('business_id', $business_id)->where('account_type', 'sub_type')->whereNotNull('chart_code')->exists()) {
                 return ['success' => false, 'msg' => __('accounting::lang.accrual_chart_already_imported')];
             }
 
@@ -219,9 +222,12 @@ class CoaController extends Controller
             $account_types = AccountingAccountType::accounting_primary_type($business_id);
 
             $pdf_chart_only = AccountingAccountType::usesOnlyAccrualChart($business_id);
+            $level = request()->input('level', 'posting');
+            $control_groups = AccountingAccountType::where('business_id', $business_id)
+                ->where('account_type', 'sub_type')->whereNotNull('chart_code')->orderBy('chart_code')->get();
 
             $control_ledger = null;
-            if (request()->filled('control_ledger_id')) {
+            if ($level !== 'control' && request()->filled('control_ledger_id')) {
                 $control_ledger = AccountingAccount::where('business_id', $business_id)
                     ->where('is_control_ledger', true)
                     ->whereNull('parent_account_id')
@@ -231,7 +237,7 @@ class CoaController extends Controller
             $next_gl_code = $control_ledger ? $this->accountingUtil->nextPostingGlCode($control_ledger) : null;
 
             return view('accounting::chart_of_accounts.create')
-                ->with(compact('account_types', 'pdf_chart_only', 'control_ledger', 'next_gl_code'));
+                ->with(compact('account_types', 'pdf_chart_only', 'control_ledger', 'next_gl_code', 'level', 'control_groups'));
         }
     }
 
@@ -1326,6 +1332,44 @@ class CoaController extends Controller
             $input = $request->only(['name', 'account_primary_type', 'account_sub_type_id', 'detail_type_id',
                 'parent_account_id', 'description', 'gl_code', ]);
 
+            if ($request->input('level') === 'control') {
+                $group = AccountingAccountType::where('business_id', $business_id)
+                    ->where('account_type', 'sub_type')->whereNotNull('chart_code')
+                    ->findOrFail($request->input('account_sub_type_id'));
+                $code = trim((string) $request->input('gl_code'));
+                $rangeParts = preg_split('/\D+/', trim((string) $group->chart_code), -1, PREG_SPLIT_NO_EMPTY);
+                $bounds = count($rangeParts) === 1 ? [(int) $rangeParts[0], (int) $rangeParts[0]]
+                    : (count($rangeParts) === 2 ? [(int) $rangeParts[0], (int) $rangeParts[1]] : null);
+
+                if (! $bounds || ! preg_match('/^\d{4}$/', $code) || (int) $code < $bounds[0] || (int) $code > $bounds[1]) {
+                    throw new \DomainException('Control ledger code must be a four-digit code inside group range '.$group->chart_code.'.');
+                }
+                if (AccountingAccount::where('business_id', $business_id)->where('gl_code', $code)->exists()) {
+                    throw new \DomainException('GL code '.$code.' is already assigned.');
+                }
+                if (AccountingAccount::where('business_id', $business_id)->where('account_sub_type_id', $group->id)
+                    ->where('is_control_ledger', true)->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim((string) $request->input('name')))])
+                    ->exists()) {
+                    throw new \DomainException('A control ledger with this name already exists in the selected group.');
+                }
+
+                $name = trim((string) $request->input('name'));
+                if ($name === '') throw new \DomainException('A control ledger name is required.');
+                $detail = AccountingAccountType::create([
+                    'business_id' => $business_id, 'parent_id' => $group->id, 'name' => $name,
+                    'account_type' => 'detail_type', 'account_primary_type' => $group->account_primary_type,
+                    'created_by' => auth()->id(),
+                ]);
+                AccountingAccount::create([
+                    'business_id' => $business_id, 'name' => $name, 'gl_code' => $code,
+                    'account_primary_type' => $group->account_primary_type, 'account_sub_type_id' => $group->id,
+                    'detail_type_id' => $detail->id, 'status' => 'active', 'is_control_ledger' => true,
+                    'created_by' => auth()->id(), 'description' => $request->input('description'),
+                ]);
+                DB::commit();
+                return redirect()->back()->with('status', ['success' => true, 'msg' => __('lang_v1.added_success')]);
+            }
+
             $account_type = AccountingAccountType::where('account_type', 'sub_type')->forBusiness($business_id)
                 ->findOrFail($input['account_sub_type_id']);
 
@@ -1480,9 +1524,39 @@ class CoaController extends Controller
 
             $account = AccountingAccount::where('business_id', $business_id)->findOrFail($id);
             $oldGlCode = (string) $account->gl_code;
+            $oldParentId = (int) $account->parent_account_id;
+            $newParentId = (int) $input['parent_account_id'];
+            if (! $account->has_fixed_chart_position && $newParentId !== $oldParentId) {
+                if (AccountingAccountsTransaction::where('accounting_account_id', $account->id)->exists()
+                    || $account->child_accounts()->exists()) {
+                    throw new \DomainException('This account has journal history or child accounts. Create a migration preview before moving it.');
+                }
+                if ($newParentId) {
+                    $newParent = AccountingAccount::where('business_id', $business_id)->where('is_control_ledger', true)->find($newParentId);
+                    if (! $newParent) throw new \DomainException('Choose an active control ledger as the parent.');
+                    $input['account_primary_type'] = $newParent->account_primary_type;
+                    $input['account_sub_type_id'] = $newParent->account_sub_type_id;
+                    $input['detail_type_id'] = $newParent->detail_type_id;
+                    $input['gl_code'] = (new \Modules\Accounting\Utils\AccountingLedgerResolver())->nextCodeForParent($business_id, $newParent->gl_code);
+                }
+            }
             if ($account->has_fixed_chart_position) {
                 // Keep imported accounts in their assigned group and control ledger.
                 $input = array_intersect_key($input, array_flip(['name', 'description', 'gl_code']));
+            }
+            if ($account->is_control_ledger && array_key_exists('gl_code', $input) && (string) $input['gl_code'] !== $oldGlCode) {
+                if ($account->child_accounts()->exists() || AccountingAccountsTransaction::where('accounting_account_id', $account->id)->exists()) {
+                    throw new \DomainException('A used control ledger cannot be renumbered without a migration preview.');
+                }
+                $group = AccountingAccountType::where('business_id', $business_id)->findOrFail($account->account_sub_type_id);
+                $rangeParts = preg_split('/\D+/', trim((string) $group->chart_code), -1, PREG_SPLIT_NO_EMPTY);
+                if (count($rangeParts) !== 2 || ! preg_match('/^\d{4}$/', (string) $input['gl_code'])
+                    || (int) $input['gl_code'] < (int) $rangeParts[0] || (int) $input['gl_code'] > (int) $rangeParts[1]) {
+                    throw new \DomainException('Control ledger code must stay inside group range '.$group->chart_code.'.');
+                }
+                if (AccountingAccount::where('business_id', $business_id)->where('gl_code', (string) $input['gl_code'])->where('id', '!=', $account->id)->exists()) {
+                    throw new \DomainException('GL code '.$input['gl_code'].' is already assigned.');
+                }
             }
             if (array_key_exists('gl_code', $input) && (string) $input['gl_code'] !== $oldGlCode && $account->parent_account_id) {
                 $parent = AccountingAccount::where('business_id', $business_id)->find($account->parent_account_id);
@@ -1526,6 +1600,12 @@ class CoaController extends Controller
         if (request()->ajax()) {
             $account = AccountingAccount::where('business_id', $business_id)
                                     ->find($id);
+
+            if ($account && $account->status === 'active' && $account->is_control_ledger
+                && ($account->child_accounts()->where('status', 'active')->exists()
+                    || AccountingAccountsTransaction::where('accounting_account_id', $account->id)->exists())) {
+                return ['success' => false, 'msg' => 'A control ledger with active subledgers or journal history cannot be deactivated. Move or deactivate its posting accounts first.'];
+            }
 
             $account->status = $account->status == 'active' ? 'inactive' : 'active';
             $account->save();

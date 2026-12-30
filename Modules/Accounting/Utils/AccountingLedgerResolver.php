@@ -48,6 +48,9 @@ class AccountingLedgerResolver
         }
         return DB::transaction(function () use ($businessId, $parent, $sourceType, $sourceId, $name) {
             $parent = AccountingAccount::where('business_id', $businessId)->lockForUpdate()->findOrFail($parent->id);
+            if ($parent->status !== 'active') {
+                throw new \DomainException('The selected control ledger is inactive; activate it before creating or resolving a subledger.');
+            }
             $account = AccountingAccount::where('business_id', $businessId)
                 ->where('source_type', $sourceType)->where('source_id', $sourceId)->lockForUpdate()->first();
             if ($account) {

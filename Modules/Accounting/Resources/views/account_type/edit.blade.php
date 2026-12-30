@@ -5,7 +5,7 @@
         $account_type->id), 'method' => 'put', 'id' => 'edit_account_type_form' ]) !!}
     <div class="modal-header">
       <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
-      <h4 class="modal-title">@if($account_type->account_type=='sub_type') 
+      <h4 class="modal-title">@if($account_type->account_type=='account_class') Account Class @elseif($account_type->account_type=='sub_type')
         @lang('accounting::lang.edit_account_type') @else @lang('accounting::lang.edit_detail_type') @endif</h4>
     </div>
 
@@ -19,7 +19,7 @@
                 </div>
             </div>
         </div>
-        <div class="row @if($account_type->account_type=='sub_type') hide @endif">
+        <div class="row @if($account_type->account_type!='detail_type') hide @endif">
             <div class="col-md-12">
               <div class="form-group">
                 {!! Form::label('edit_parent_id', __( 'accounting::lang.parent_type' ) . ':*') !!}

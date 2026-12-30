@@ -29,7 +29,7 @@
                 <table class="table table-stripped">
                     <thead>
                         <tr>
-                            <th></th>
+                            <th>Code / Class / Group / Control / Posting Ledger</th>
                             <th>@lang( 'accounting::lang.debit')</th>
                             <th>@lang( 'accounting::lang.credit')</th>
                         </tr>
@@ -49,7 +49,13 @@
                         @endphp
 
                             <tr>
-                                <td>{{$account->name}}</td>
+                                <td>
+                                    <strong>{{$account->gl_code}}</strong>
+                                    · {{$account->class_name}}
+                                    @if($account->group_name) / {{$account->group_name}} @endif
+                                    @if($account->control_name) / {{$account->control_name}} @endif
+                                    / {{$account->name}}
+                                </td>
                                 <td>
                                     @if($account->debit_balance != 0)
                                         @format_currency($account->debit_balance)
