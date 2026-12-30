@@ -43,6 +43,7 @@ COPY --from=assets /app/public ./public
 COPY docker/start.sh /usr/local/bin/start.sh
 
 RUN rm -rf node_modules \
+    && sed -i 's/\r$//' /usr/local/bin/start.sh \
     && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views bootstrap/cache \
     && chown -R www-data:www-data storage bootstrap/cache \
     && chmod +x /usr/local/bin/start.sh

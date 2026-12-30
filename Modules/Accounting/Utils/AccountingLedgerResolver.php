@@ -180,15 +180,29 @@ class AccountingLedgerResolver
 
     public function cashAccount($businessId, $legacyAccountId = null, $method = null)
     {
-        $parent = $this->control($businessId, '1000', 'cash', 'asset');
+        $legacy = null;
         if ($legacyAccountId) {
             $legacy = Account::where('business_id', $businessId)->find($legacyAccountId);
-            if ($legacy) {
-                return $this->subledger($businessId, $parent, 'cash_account', $legacy->id, $legacy->name);
-            }
         }
 
-        $code = strtolower((string) $method) === 'cash' ? '1001' : '1002';
+        $legacyName = strtolower(preg_replace('/[^a-z0-9]+/i', '', (string) optional($legacy)->name));
+        if (strpos($legacyName, 'bracbank') !== false) {
+            return $this->byCode($businessId, '1002');
+        }
+        if (strpos($legacyName, 'mercantilebank') !== false) {
+            return $this->byCode($businessId, '1003');
+        }
+        if (in_array($legacyName, ['cash', 'cashinhand', 'officecash', 'pettycash'], true)
+            || strtolower((string) $method) === 'cash') {
+            return $this->byCode($businessId, '1001');
+        }
+
+        if ($legacy) {
+            $parent = $this->control($businessId, '1000', 'cash', 'asset');
+            return $this->subledger($businessId, $parent, 'cash_account', $legacy->id, $legacy->name);
+        }
+
+        $code = '1002';
         try {
             return $this->byCode($businessId, $code);
         } catch (\DomainException $exception) {
