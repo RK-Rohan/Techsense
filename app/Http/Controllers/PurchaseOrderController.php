@@ -115,6 +115,7 @@ class PurchaseOrderController extends Controller
                         'transactions.pay_term_number',
                         'transactions.pay_term_type',
                         'transactions.shipping_status',
+                        DB::raw('(SELECT COALESCE(SUM(tp.amount), 0) FROM transaction_payments tp WHERE tp.transaction_id = transactions.id) as total_paid'),
                         DB::raw("CONCAT(COALESCE(u.surname, ''),' ',COALESCE(u.first_name, ''),' ',COALESCE(u.last_name,'')) as added_by"),
                         DB::raw('SUM(pl.quantity - pl.po_quantity_purchased) as po_qty_remaining')
                     )
@@ -207,6 +208,14 @@ class PurchaseOrderController extends Controller
                         && in_array($row->status, ['ordered', 'partial'], true)
                         && (float) $row->po_qty_remaining > 0.00001) {
                         $html .= '<li><a href="'.action([\App\Http\Controllers\PurchaseController::class, 'create'], ['purchase_order_id' => $row->id]).'"><i class="fas fa-truck" aria-hidden="true"></i> Receive Items</a></li>';
+                    }
+                    if (auth()->user()->can('purchase.payments') && in_array($row->status, ['ordered', 'partial'], true)) {
+                        if ((float) $row->final_total > (float) $row->total_paid) {
+                            $html .= '<li><a href="'.action([\App\Http\Controllers\TransactionPaymentController::class, 'addPayment'], [$row->id]).'" class="add_payment_modal"><i class="fas fa-money-bill-alt" aria-hidden="true"></i> '.__('purchase.add_payment').'</a></li>';
+                        }
+                        if ((float) $row->total_paid > 0) {
+                            $html .= '<li><a href="'.action([\App\Http\Controllers\TransactionPaymentController::class, 'show'], [$row->id]).'" class="view_payment_modal"><i class="fas fa-money-bill-alt" aria-hidden="true"></i> '.__('purchase.view_payments').'</a></li>';
+                        }
                     }
                     if (auth()->user()->can('purchase_order.update')) {
                         $html .= '<li><a href="'.action([\App\Http\Controllers\PurchaseOrderController::class, 'edit'], [$row->id]).'"><i class="fas fa-edit"></i>'.__('messages.edit').'</a></li>';

@@ -86,6 +86,17 @@ class TransactionPaymentController extends Controller
                     $inputs['vds_amount'] = 0;
                     $inputs['ait_amount'] = 0;
                 }
+                if ($transaction->type === 'purchase_order') {
+                    $remaining = max((float) $transaction->final_total - (float) $this->transactionUtil->getTotalPaid($transaction->id), 0);
+                    if ($inputs['method'] === 'advance') {
+                        throw new \InvalidArgumentException('Choose the bank or cash account used to pay this supplier advance.');
+                    }
+                    if ($inputs['amount'] > $remaining + 0.005) {
+                        throw new \InvalidArgumentException('Payment cannot exceed the remaining purchase order amount.');
+                    }
+                    // A payment made before receipt is a supplier advance.
+                    $inputs['is_advance'] = 1;
+                }
                 if ($inputs['method'] === 'advance') {
                     $inputs['vds_amount'] = 0;
                     $inputs['ait_amount'] = 0;

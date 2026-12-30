@@ -107,6 +107,7 @@ class OperationalJournalRulesTest extends TestCase
             $table->decimal('shipping_charges', 22, 4)->default(0);
             $table->unsignedInteger('shipping_line_id')->nullable();
             $table->json('shipping_line_ids')->nullable();
+            $table->json('purchase_order_ids')->nullable();
             $table->timestamps();
         });
         $schema->create('transaction_sell_lines', function (Blueprint $table) {
@@ -460,6 +461,48 @@ class OperationalJournalRulesTest extends TestCase
         $supplierAdvanceId = AccountingAccount::where('source_type', 'supplier_advance')->where('source_id', 8)->value('id');
         $this->assertLineIn(DB::table('accounting_accounts_transactions')->where('acc_trans_mapping_id', $advanceMapping)->get(), $supplierAdvanceId, 'debit', 250, 'supplier', 8);
         $this->assertLineIn(DB::table('accounting_accounts_transactions')->where('acc_trans_mapping_id', $advanceMapping)->get(), $this->accountId('1002'), 'credit', 250);
+
+        DB::table('transactions')->insert([
+            'id' => 41, 'business_id' => 1, 'type' => 'purchase_order', 'status' => 'ordered', 'contact_id' => 8,
+            'transaction_date' => '2026-12-30 00:00:00', 'created_by' => 1, 'final_total' => 200,
+            'ref_no' => 'PO-ADV-TEST', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('transaction_payments')->insert([
+            'id' => 60, 'business_id' => 1, 'transaction_id' => 41, 'amount' => 200,
+            'method' => 'bank_transfer', 'account_id' => 4, 'payment_ref_no' => 'PO-ADV-PAY-TEST',
+            'paid_on' => '2026-12-30 00:00:00', 'created_by' => 1, 'is_return' => false,
+            'is_advance' => true, 'vds_amount' => 0, 'ait_amount' => 0,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $posting->payment(TransactionPayment::findOrFail(60));
+        $poPaymentMapping = DB::table('accounting_journal_sources')->where('source_type', 'transaction_payment')
+            ->where('source_id', 60)->where('purpose', 'payment')->value('current_mapping_id');
+        $this->assertLineIn(DB::table('accounting_accounts_transactions')->where('acc_trans_mapping_id', $poPaymentMapping)->get(), $supplierAdvanceId, 'debit', 200, 'supplier', 8);
+        $this->assertLineIn(DB::table('accounting_accounts_transactions')->where('acc_trans_mapping_id', $poPaymentMapping)->get(), $this->accountId('1002'), 'credit', 200);
+
+        DB::table('transactions')->insert([
+            'id' => 42, 'business_id' => 1, 'type' => 'purchase', 'status' => 'received', 'contact_id' => 8,
+            'transaction_date' => '2026-12-30 00:00:00', 'created_by' => 1, 'total_before_tax' => 250,
+            'final_total' => 250, 'purchase_order_ids' => '[41]', 'ref_no' => 'PO-ADV-RECEIPT-1',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('purchase_lines')->insert(['transaction_id' => 42, 'quantity' => 1, 'purchase_price' => 250, 'item_tax' => 0]);
+        $posting->purchase(Transaction::findOrFail(42));
+        $firstReceipt = DB::table('accounting_journal_sources')->where('source_type', 'transaction')->where('source_id', 42)->where('purpose', 'purchase_receipt')->value('current_mapping_id');
+        $this->assertLineIn(DB::table('accounting_accounts_transactions')->where('acc_trans_mapping_id', $firstReceipt)->get(), $supplierAdvanceId, 'credit', 200, 'supplier', 8);
+        $this->assertLineIn(DB::table('accounting_accounts_transactions')->where('acc_trans_mapping_id', $firstReceipt)->get(), $supplierLedgerId, 'credit', 50, 'supplier', 8);
+
+        DB::table('transactions')->insert([
+            'id' => 43, 'business_id' => 1, 'type' => 'purchase', 'status' => 'received', 'contact_id' => 8,
+            'transaction_date' => '2026-12-30 00:00:00', 'created_by' => 1, 'total_before_tax' => 100,
+            'final_total' => 100, 'purchase_order_ids' => '[41]', 'ref_no' => 'PO-ADV-RECEIPT-2',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('purchase_lines')->insert(['transaction_id' => 43, 'quantity' => 1, 'purchase_price' => 100, 'item_tax' => 0]);
+        $posting->purchase(Transaction::findOrFail(43));
+        $secondReceipt = DB::table('accounting_journal_sources')->where('source_type', 'transaction')->where('source_id', 43)->where('purpose', 'purchase_receipt')->value('current_mapping_id');
+        $this->assertLineIn(DB::table('accounting_accounts_transactions')->where('acc_trans_mapping_id', $secondReceipt)->get(), $supplierLedgerId, 'credit', 100, 'supplier', 8);
+        $this->assertSame(0, DB::table('accounting_accounts_transactions')->where('acc_trans_mapping_id', $secondReceipt)->where('accounting_account_id', $supplierAdvanceId)->count());
 
         DB::table('shipping_lines')->insert(['id' => 4, 'business_id' => 1, 'name' => 'Hand Carry', 'created_at' => now(), 'updated_at' => now()]);
         DB::table('transactions')->insert([

@@ -283,6 +283,43 @@ class OperationalPostingService
         $taxTotal = round($lineVat + $orderVat, 4, PHP_ROUND_HALF_UP);
         $inputVat = $taxTotal > 0 ? $this->ledgers->byCode($businessId, '1403') : null;
         $advance = round((float) TransactionPayment::where('transaction_id', $transaction->id)->where('is_advance', 1)->where('is_return', 0)->sum('amount'), 4, PHP_ROUND_HALF_UP);
+        $purchaseOrderIds = array_values(array_filter(array_map('intval', $transaction->purchase_order_ids ?: [])));
+        if ($purchaseOrderIds) {
+            $advance += round((float) TransactionPayment::whereIn('transaction_id', $purchaseOrderIds)
+                ->where('is_advance', 1)->where('is_return', 0)->sum('amount'), 4, PHP_ROUND_HALF_UP);
+
+            // Avoid using the same PO advance on multiple partial receipts.
+            $candidateReceiptQuery = Transaction::where('business_id', $businessId)->where('type', 'purchase')->where('id', '!=', $transaction->id);
+            $candidateReceiptQuery->where(function ($query) use ($transaction) {
+                $query->whereDate('transaction_date', '<', $transaction->transaction_date)
+                    ->orWhere(function ($sameDate) use ($transaction) {
+                        $sameDate->whereDate('transaction_date', '=', $transaction->transaction_date)
+                            ->where('id', '<', $transaction->id);
+                    });
+            });
+            $candidateReceiptQuery->where(function ($query) use ($purchaseOrderIds) {
+                foreach ($purchaseOrderIds as $purchaseOrderId) {
+                    $query->orWhere('purchase_order_ids', 'like', '%'.$purchaseOrderId.'%');
+                }
+            });
+            $priorReceiptIds = $candidateReceiptQuery->get(['id', 'purchase_order_ids'])
+                ->filter(function ($receipt) use ($purchaseOrderIds) {
+                    return (bool) array_intersect($purchaseOrderIds, array_map('intval', $receipt->purchase_order_ids ?: []));
+                })->pluck('id');
+            if ($priorReceiptIds->isNotEmpty()) {
+                $sources = DB::table('accounting_journal_sources')->where('business_id', $businessId)
+                    ->where('source_type', 'transaction')->where('purpose', 'purchase_receipt')
+                    ->whereIn('source_id', $priorReceiptIds)->whereNotNull('current_mapping_id')
+                    ->pluck('current_mapping_id');
+                if ($sources->isNotEmpty()) {
+                    $advanceParent = $this->ledgers->control($businessId, '1400', 'advance', 'asset');
+                    $advanceLedger = $this->ledgers->subledger($businessId, $advanceParent, 'supplier_advance', $transaction->contact_id, $supplier->name);
+                    $advance -= round((float) \Modules\Accounting\Entities\AccountingAccountsTransaction::whereIn('acc_trans_mapping_id', $sources)
+                        ->where('accounting_account_id', $advanceLedger->id)->where('type', 'credit')->sum('amount'), 4, PHP_ROUND_HALF_UP);
+                }
+            }
+        }
+        $advance = max($advance, 0);
         $advanceApplied = min($advance, round($productBase + $taxTotal, 4, PHP_ROUND_HALF_UP));
         $supplierDue = round($productBase + $taxTotal - $advanceApplied, 4, PHP_ROUND_HALF_UP);
 
@@ -481,6 +518,25 @@ class OperationalPostingService
                 $aitLedger = $this->ledgers->ensureLeafUnder($businessId, $aitParent, 'AIT Receivable');
                 $lines[] = ['accounting_account_id' => $aitLedger->id, 'amount' => $ait, 'type' => $isReturn ? 'credit' : 'debit'];
             }
+        } elseif ($transaction->type === 'purchase_order') {
+            if (! in_array($transaction->status, ['ordered', 'partial'], true)) {
+                throw new \DomainException('Supplier advances can only be posted against an open purchase order.');
+            }
+            if ($payment->method === 'advance') {
+                throw new \DomainException('Choose the actual bank or cash account paid for the purchase order.');
+            }
+            $supplier = $this->ledgers->supplier($businessId, $transaction->contact_id);
+            $advance = $this->ledgers->subledger(
+                $businessId,
+                $this->ledgers->control($businessId, '1400', 'advance', 'asset'),
+                'supplier_advance',
+                $transaction->contact_id,
+                $this->ledgers->supplierCompanyName($transaction->contact)
+            );
+            $lines = [
+                ['accounting_account_id' => $advance->id, 'amount' => $amount, 'type' => $isReturn ? 'credit' : 'debit', 'subledger_type' => 'supplier', 'subledger_id' => $transaction->contact_id],
+                ['accounting_account_id' => $cash->id, 'amount' => $amount, 'type' => $isReturn ? 'debit' : 'credit'],
+            ];
         } elseif ($transaction->type === 'purchase') {
             $supplier = $this->ledgers->supplier($businessId, $transaction->contact_id);
             $isAdvance = (bool) $payment->is_advance;

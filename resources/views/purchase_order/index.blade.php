@@ -72,10 +72,13 @@
         </table>
     @endcomponent
     <div class="modal fade edit_pso_status_modal" tabindex="-1" role="dialog"></div>
+    <div class="modal fade payment_modal" tabindex="-1" role="dialog" aria-labelledby="gridSystemModalLabel"></div>
+    <div class="modal fade edit_payment_modal" tabindex="-1" role="dialog" aria-labelledby="gridSystemModalLabel"></div>
 </section>
 <!-- /.content -->
 @stop
 @section('javascript')	
+<script src="{{ asset('js/payment.js?v=' . $asset_v) }}"></script>
 @includeIf('purchase_order.common_js')
 <script type="text/javascript">
     $(document).ready( function(){
