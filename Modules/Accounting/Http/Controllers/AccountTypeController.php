@@ -24,6 +24,18 @@ class AccountTypeController extends Controller
         $this->moduleUtil = $moduleUtil;
     }
 
+    protected function authorizeAccountTypeManagement($business_id)
+    {
+        if (auth()->user()->can('superadmin')) {
+            return;
+        }
+
+        if (! $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')
+            || ! auth()->user()->can('accounting.manage_accounts')) {
+            abort(403, 'Unauthorized action.');
+        }
+    }
+
     /**
      * Display a listing of the resource.
      *
@@ -33,10 +45,7 @@ class AccountTypeController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (! (auth()->user()->can('superadmin') ||
-            $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module'))) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccountTypeManagement($business_id);
 
         if (request()->ajax()) {
             $query = AccountingAccountType::where('account_type', request()->input('account_type'))
@@ -108,10 +117,7 @@ class AccountTypeController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (! (auth()->user()->can('superadmin') ||
-            $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module'))) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccountTypeManagement($business_id);
 
         try {
             $input = $request->only(['name', 'description', 'account_type']);
@@ -123,7 +129,7 @@ class AccountTypeController extends Controller
 
             if (AccountingAccountType::usesOnlyAccrualChart($business_id)
                 && ($input['account_type'] !== 'detail_type'
-                    || ! AccountingAccountType::where('account_type', 'sub_type')->forBusiness($business_id)->whereKey($input['parent_id'])->exists())) {
+                    || ! AccountingAccountType::where('business_id', $business_id)->where('account_type', 'sub_type')->whereKey($input['parent_id'])->exists())) {
                 return ['success' => false, 'msg' => __('accounting::lang.choose_pdf_account_group')];
             }
 
@@ -166,10 +172,7 @@ class AccountTypeController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (! (auth()->user()->can('superadmin') ||
-            $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module'))) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccountTypeManagement($business_id);
 
         $account_type = AccountingAccountType::where('business_id', $business_id)->forBusiness($business_id)->findOrFail($id);
         $account_sub_types = AccountingAccountType::where('account_type', 'sub_type')
@@ -190,10 +193,7 @@ class AccountTypeController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (! (auth()->user()->can('superadmin') ||
-            $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module'))) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccountTypeManagement($business_id);
 
         try {
             $input = $request->only(['name', 'description']);
@@ -201,8 +201,22 @@ class AccountTypeController extends Controller
             $account_type = AccountingAccountType::where('business_id', $business_id)
                                             ->find($id);
 
-            if ($account_type->account_type == 'detail_type' && ! $this->isTypeInUse($account_type->id)) {
-                $input['parent_id'] = $request->input('parent_id');
+            if (! $account_type) {
+                abort(404);
+            }
+
+            if ($account_type->account_type === 'detail_type' && $request->filled('parent_id')) {
+                $newParent = AccountingAccountType::where('business_id', $business_id)
+                    ->where('account_type', 'sub_type')->findOrFail($request->input('parent_id'));
+                $oldParent = AccountingAccountType::where('business_id', $business_id)->find($account_type->parent_id);
+
+                if ($oldParent && $oldParent->account_primary_type !== $newParent->account_primary_type) {
+                    return ['success' => false, 'msg' => 'Detail type can only move within its existing account class.'];
+                }
+                if ($this->isTypeInUse($business_id, $account_type->id) && (int) $account_type->parent_id !== (int) $newParent->id) {
+                    return ['success' => false, 'msg' => 'This detail type is already used by accounts or journal history. Create a migration preview before moving it.'];
+                }
+                $input['parent_id'] = $newParent->id;
             }
 
             $account_type->update($input);
@@ -227,25 +241,26 @@ class AccountTypeController extends Controller
      * @param  int  $id
      * @return Response
      */
-    private function isTypeInUse($id)
+    private function isTypeInUse($business_id, $id)
     {
-        return AccountingAccount::where('account_sub_type_id', $id)->orWhere('detail_type_id', $id)->exists();
+        return AccountingAccount::where('business_id', $business_id)
+            ->where(function ($query) use ($id) {
+                $query->where('account_sub_type_id', $id)->orWhere('detail_type_id', $id);
+            })->exists();
     }
 
     public function destroy($id)
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (! (auth()->user()->can('superadmin') ||
-            $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module'))) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccountTypeManagement($business_id);
 
         if (request()->ajax()) {
             try {
                 $type = AccountingAccountType::where('business_id', $business_id)->findOrFail($id);
 
-                if ($this->isTypeInUse($type->id) || AccountingAccountType::where('parent_id', $type->id)->exists()) {
+                if ($this->isTypeInUse($business_id, $type->id)
+                    || AccountingAccountType::where('business_id', $business_id)->where('parent_id', $type->id)->exists()) {
                     return ['success' => false, 'msg' => __('accounting::lang.account_type_in_use')];
                 }
 

@@ -400,6 +400,7 @@ class AccountingLedgerResolver
         return [
             '1000' => ['10', 4, 'Cash and bank subledgers'],
             '1100' => ['11', 4, 'Customer receivable'],
+            '1300' => ['13', 4, 'Inventory assets'],
             '1400' => ['14', 4, 'Supplier advances'],
             '1500' => ['15', 4, 'Fixed assets'],
             '1600' => ['16', 4, 'Intangible assets'],

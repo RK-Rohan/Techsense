@@ -30,6 +30,18 @@ class CoaController extends Controller
         $this->moduleUtil = $moduleUtil;
     }
 
+    protected function authorizeAccountManagement($business_id)
+    {
+        if (auth()->user()->can('superadmin')) {
+            return;
+        }
+
+        if (! $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')
+            || ! auth()->user()->can('accounting.manage_accounts')) {
+            abort(403, 'Unauthorized action.');
+        }
+    }
+
     /**
      * Display a listing of the resource.
      *
@@ -39,11 +51,7 @@ class CoaController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (! (auth()->user()->can('superadmin') ||
-            $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')) ||
-            ! (auth()->user()->can('accounting.manage_accounts'))) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccountManagement($business_id);
 
         $account_types = AccountingAccountType::accounting_primary_type($business_id);
         $ledgerResolver = new \Modules\Accounting\Utils\AccountingLedgerResolver();
@@ -121,11 +129,7 @@ class CoaController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (! (auth()->user()->can('superadmin') ||
-            $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')) ||
-            ! auth()->user()->can('accounting.manage_accounts')) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccountManagement($business_id);
 
         $chart = config('accounting.accrual_chart');
         $result = DB::transaction(function () use ($business_id, $chart) {
@@ -209,11 +213,7 @@ class CoaController extends Controller
     public function create()
     {
         $business_id = request()->session()->get('user.business_id');
-        if (! (auth()->user()->can('superadmin') ||
-            $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')) ||
-            ! (auth()->user()->can('accounting.manage_accounts'))) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccountManagement($business_id);
 
         if (request()->ajax()) {
             $account_types = AccountingAccountType::accounting_primary_type($business_id);
@@ -245,11 +245,7 @@ class CoaController extends Controller
         //check no accounts
         $business_id = request()->session()->get('user.business_id');
 
-        if (! (auth()->user()->can('superadmin') ||
-            $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')) ||
-            ! (auth()->user()->can('accounting.manage_accounts'))) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccountManagement($business_id);
 
         $user_id = request()->session()->get('user.id');
 
@@ -1232,11 +1228,7 @@ class CoaController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (! (auth()->user()->can('superadmin') ||
-            $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')) ||
-            ! (auth()->user()->can('accounting.manage_accounts'))) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccountManagement($business_id);
 
         if (request()->ajax()) {
             $account_type_id = request()->input('account_type_id');
@@ -1325,11 +1317,7 @@ class CoaController extends Controller
     public function store(Request $request)
     {
         $business_id = $request->session()->get('user.business_id');
-        if (! (auth()->user()->can('superadmin') ||
-            $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')) ||
-            ! (auth()->user()->can('accounting.manage_accounts'))) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccountManagement($business_id);
 
         try {
             DB::beginTransaction();
@@ -1442,11 +1430,7 @@ class CoaController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (! (auth()->user()->can('superadmin') ||
-            $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')) ||
-            ! (auth()->user()->can('accounting.manage_accounts'))) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccountManagement($business_id);
 
         if (request()->ajax()) {
             $account = AccountingAccount::where('business_id', $business_id)
@@ -1483,11 +1467,7 @@ class CoaController extends Controller
     public function update(Request $request, $id)
     {
         $business_id = $request->session()->get('user.business_id');
-        if (! (auth()->user()->can('superadmin') ||
-            $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')) ||
-            ! (auth()->user()->can('accounting.manage_accounts'))) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccountManagement($business_id);
 
         try {
             DB::beginTransaction();
@@ -1541,11 +1521,7 @@ class CoaController extends Controller
     public function activateDeactivate($id)
     {
         $business_id = request()->session()->get('user.business_id');
-        if (! (auth()->user()->can('superadmin') ||
-            $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')) ||
-            ! (auth()->user()->can('accounting.manage_accounts'))) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccountManagement($business_id);
 
         if (request()->ajax()) {
             $account = AccountingAccount::where('business_id', $business_id)
@@ -1574,11 +1550,7 @@ class CoaController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (! (auth()->user()->can('superadmin') ||
-            $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')) ||
-            ! (auth()->user()->can('accounting.manage_accounts'))) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccountManagement($business_id);
 
         $account = AccountingAccount::where('business_id', $business_id)
                         ->with(['account_sub_type', 'detail_type'])

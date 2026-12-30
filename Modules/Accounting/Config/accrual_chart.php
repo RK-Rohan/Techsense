@@ -6,6 +6,7 @@ return [
         ['Current Assets', '1000–1499', [
             [1000, 'Cash & Cash Equivalents', [1001 => 'Petty Cash', 1002 => 'Operating Bank Account', 1003 => 'Short-Term Fixed Deposits']],
             [1100, 'Trade & Other Receivables', [1101 => 'Accounts Receivable (Trade Debtors)', 1102 => 'Allowance for Expected Credit Losses', 1103 => 'Accrued / Unbilled Revenue']],
+            [1300, 'Inventory', [130001 => 'Inventory Asset']],
             [1400, 'Advance, Deposits & Prepayment', [1401 => 'Prepaid Rent & Insurance', 1402 => 'Advances to Suppliers', 1403 => 'Prepaid Corporate Tax / Input VAT']],
         ]],
         ['Non-Current Assets', '1500–1999', [
