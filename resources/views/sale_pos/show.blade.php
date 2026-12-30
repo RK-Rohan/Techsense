@@ -273,6 +273,9 @@
             return (float) $line->quantity * (float) $line->item_tax;
           });
         }
+        $sell_item_tax_has_rule = !empty($sell->item_tax_rate_id) || $sell->sell_lines->whereNull('parent_sell_line_id')->contains(function ($line) {
+          return (float) $line->item_tax > 0 && !empty($line->tax_id);
+        });
       @endphp
       <div class="col-md-6 col-sm-12 col-xs-12 @if($sell->type == 'sales_order') col-md-offset-6 @endif">
         <div class="table-responsive">
@@ -283,7 +286,7 @@
               <td><span class="display_currency pull-right" data-currency_symbol="true">{{ max(0, $sell->total_before_tax - $sell_item_tax_amount) }}</span></td>
             </tr>
             <tr>
-              <th>Item Charge (included in sales price): </th>
+              <th>{{ $sell_item_tax_has_rule ? 'Item VAT (excluded from sales revenue):' : 'Item Charge (included in sales price; tax classification required if positive):' }}</th>
               <td><b>(+)</b></td>
               <td><span class="display_currency pull-right" data-currency_symbol="true">{{ $sell_item_tax_amount }}</span></td>
             </tr>

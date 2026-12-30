@@ -2815,6 +2815,8 @@ class SellPosController extends Controller
 
             DB::commit();
 
+            \App\Events\SellCreatedOrModified::dispatch($transaction);
+
             $receipt = $this->receiptContent($business_id, $transaction->location_id, $transaction->id);
 
             $output = [
@@ -3115,6 +3117,8 @@ class SellPosController extends Controller
             $this->transactionUtil->activityLog($transaction, 'edited', $transaction_before);
 
             DB::commit();
+
+            \App\Events\SellCreatedOrModified::dispatch($transaction);
 
             $output = ['success' => 1, 'msg' => __('lang_v1.converted_to_invoice_successfully', ['invoice_no' => $transaction->invoice_no])];
         } catch (Exception $e) {

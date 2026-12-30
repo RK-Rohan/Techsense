@@ -31,11 +31,27 @@ class InvestmentTransaction extends Model
     protected static function booted()
     {
         static::saved(function (self $entry) {
-            (new \Modules\Accounting\Utils\OperationalPostingService())->investment($entry);
+            $investment = $entry->investment ?: Investment::find($entry->investment_id);
+            if (! $investment) return;
+            (new \Modules\Accounting\Utils\JournalProblemService())->run(
+                $investment->business_id, 'investment_transaction', $entry->id, 'investment',
+                $investment->invoice_no ?: 'Investment transaction '.$entry->id,
+                function () use ($entry) {
+                    return (new \Modules\Accounting\Utils\OperationalPostingService())->investment($entry);
+                }
+            );
         });
 
         static::deleted(function (self $entry) {
-            (new \Modules\Accounting\Utils\OperationalPostingService())->investment($entry, true);
+            $investment = $entry->investment ?: Investment::find($entry->investment_id);
+            if (! $investment) return;
+            (new \Modules\Accounting\Utils\JournalProblemService())->run(
+                $investment->business_id, 'investment_transaction', $entry->id, 'investment',
+                $investment->invoice_no ?: 'Investment transaction '.$entry->id,
+                function () use ($entry) {
+                    return (new \Modules\Accounting\Utils\OperationalPostingService())->investment($entry, true);
+                }
+            );
         });
     }
 

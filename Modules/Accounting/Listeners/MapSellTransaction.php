@@ -28,17 +28,31 @@ class MapSellTransaction
     public function handle(SellCreatedOrModified $event)
     {
         $posting = new \Modules\Accounting\Utils\OperationalPostingService();
-        if ($event->transaction->type === 'sell_return') {
-            $posting->sellReturn($event->transaction, ! empty($event->isDeleted));
-            return;
-        }
-        if (! empty($event->isDeleted)) {
-            (new \Modules\Accounting\Utils\BalancedJournalService())->remove(
-                $event->transaction->business_id, 'transaction', $event->transaction->id, 'sales_invoice',
-                $event->transaction->transaction_date ?: now(), $event->transaction->created_by, 'Sales deleted.'
-            );
-            return;
-        }
-        $posting->sell($event->transaction);
+        $transaction = $event->transaction;
+        $problems = new \Modules\Accounting\Utils\JournalProblemService();
+        $problems->run(
+            $transaction->business_id,
+            'transaction',
+            $transaction->id,
+            $transaction->type === 'sell_return' ? 'sales_return' : 'sales_invoice',
+            $transaction->invoice_no ?: $transaction->ref_no,
+            function () use ($posting, $transaction, $event) {
+                if ($transaction->type === 'sell_return') {
+                    return $posting->sellReturn($transaction, ! empty($event->isDeleted));
+                }
+                if (! empty($event->isDeleted)) {
+                    $journals = new \Modules\Accounting\Utils\BalancedJournalService();
+                    $journals->remove(
+                        $transaction->business_id, 'transaction', $transaction->id, 'sales_invoice',
+                        $transaction->transaction_date ?: now(), $transaction->created_by, 'Sales deleted.'
+                    );
+                    return $journals->remove(
+                        $transaction->business_id, 'transaction', $transaction->id, 'delivery_cogs',
+                        $transaction->transaction_date ?: now(), $transaction->created_by, 'Sales deleted.'
+                    );
+                }
+                return $posting->sell($transaction);
+            }
+        );
     }
 }

@@ -134,7 +134,7 @@ class AccountingLedgerResolver
 
     public function customerCompanyName(Contact $contact)
     {
-        return trim((string) $contact->supplier_business_name) ?: trim((string) $contact->name);
+        return trim((string) $contact->supplier_business_name);
     }
 
     public function supplierCompanyName(Contact $contact)
@@ -224,31 +224,44 @@ class AccountingLedgerResolver
         $legacy = null;
         if ($legacyAccountId) {
             $legacy = Account::where('business_id', $businessId)->find($legacyAccountId);
+            if (! $legacy) {
+                throw new \DomainException('The selected Payment Account does not exist in this business.');
+            }
+        }
+
+        $methodName = strtolower(trim((string) $method));
+        if (! $legacy) {
+            if ($methodName === 'cash') {
+                return $this->byCode($businessId, '1001');
+            }
+            throw new \DomainException('A specific bank or cash Payment Account is required; the system will not assume a bank account.');
         }
 
         $legacyName = strtolower(preg_replace('/[^a-z0-9]+/i', '', (string) optional($legacy)->name));
         if (strpos($legacyName, 'bracbank') !== false) {
+            if ($methodName === 'cash') throw new \DomainException('Payment method is Cash but Payment Account is BRAC Bank.');
             return $this->byCode($businessId, '1002');
         }
         if (strpos($legacyName, 'mercantilebank') !== false) {
+            if ($methodName === 'cash') throw new \DomainException('Payment method is Cash but Payment Account is Mercantile Bank.');
             return $this->byCode($businessId, '1003');
         }
-        if (in_array($legacyName, ['cash', 'cashinhand', 'officecash', 'pettycash'], true)
-            || strtolower((string) $method) === 'cash') {
+        if (in_array($legacyName, ['cash', 'cashinhand', 'officecash', 'pettycash'], true)) {
+            if ($methodName !== 'cash') throw new \DomainException('Payment Account is Cash but the selected payment method is not Cash.');
             return $this->byCode($businessId, '1001');
         }
 
-        if ($legacy) {
-            $parent = $this->control($businessId, '1000', 'cash', 'asset');
-            return $this->subledger($businessId, $parent, 'cash_account', $legacy->id, $legacy->name);
+        $parent = $this->control($businessId, '1000', 'cash', 'asset');
+        $normalizedName = $this->normalizeName($legacy->name);
+        $matches = AccountingAccount::where('business_id', $businessId)->where('parent_account_id', $parent->id)
+            ->where('status', 'active')->where('is_control_ledger', false)->get()
+            ->filter(function ($candidate) use ($normalizedName) {
+                return $this->normalizeName($candidate->name) === $normalizedName;
+            });
+        if ($matches->count() === 1) {
+            return $matches->first();
         }
-
-        $code = '1002';
-        try {
-            return $this->byCode($businessId, $code);
-        } catch (\DomainException $exception) {
-            return $parent->child_accounts()->where('status', 'active')->firstOrFail();
-        }
+        throw new \DomainException('Payment Account "'.$legacy->name.'" does not resolve to one exact active bank or cash ledger.');
     }
 
     public function ensureLeafUnder($businessId, AccountingAccount $parent, $name, $primaryType = null)

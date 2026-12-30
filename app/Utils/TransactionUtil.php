@@ -1648,7 +1648,11 @@ class TransactionUtil extends Util
         $output['items_subtotal'] = $this->num_f(max(0, $transaction->total_before_tax - $item_tax_amount), $show_currency, $business_details);
         $output['item_tax_amount'] = $item_tax_amount != 0 ? $this->num_f($item_tax_amount, $show_currency, $business_details) : 0;
         $item_tax_rate = !empty($transaction->item_tax_rate_id) ? TaxRate::find($transaction->item_tax_rate_id) : null;
-        $output['item_tax_label'] = 'Item Tax' . (!empty($item_tax_rate) ? ' (' . rtrim(rtrim(number_format((float) $item_tax_rate->amount, 2, '.', ''), '0'), '.') . '%)' : '') . ':';
+        $hasItemTaxRule = ! empty($item_tax_rate) || TransactionSellLine::where('transaction_id', $transaction->id)
+            ->whereNull('parent_sell_line_id')->whereNotNull('tax_id')->where('item_tax', '>', 0)->exists();
+        $output['item_tax_label'] = $hasItemTaxRule
+            ? 'Item VAT' . (!empty($item_tax_rate) ? ' (' . rtrim(rtrim(number_format((float) $item_tax_rate->amount, 2, '.', ''), '0'), '.') . '%)' : '') . ':'
+            : ((float) $item_tax_amount > 0 ? 'Item Charge (review classification):' : 'Item VAT:');
 
         //round off
         $output['round_off_label'] = !empty($il->round_off_label) ? $il->round_off_label . ':' : __('lang_v1.round_off') . ':';

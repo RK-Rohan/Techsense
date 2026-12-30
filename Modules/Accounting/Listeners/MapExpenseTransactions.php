@@ -27,14 +27,18 @@ class MapExpenseTransactions
     public function handle($event)
     {
         $posting = new \Modules\Accounting\Utils\OperationalPostingService();
-        if (! empty($event->isDeleted)) {
-            (new \Modules\Accounting\Utils\BalancedJournalService())->remove(
-                $event->expense->business_id, 'transaction', $event->expense->id, 'expense',
-                $event->expense->transaction_date ?: now(), $event->expense->created_by, 'Expense deleted.'
-            );
-            return;
-        }
-
-        $posting->expense($event->expense);
+        $expense = $event->expense;
+        (new \Modules\Accounting\Utils\JournalProblemService())->run(
+            $expense->business_id, 'transaction', $expense->id, 'expense', $expense->ref_no,
+            function () use ($posting, $expense, $event) {
+                if (! empty($event->isDeleted)) {
+                    return (new \Modules\Accounting\Utils\BalancedJournalService())->remove(
+                        $expense->business_id, 'transaction', $expense->id, 'expense',
+                        $expense->transaction_date ?: now(), $expense->created_by, 'Expense deleted.'
+                    );
+                }
+                return $posting->expense($expense);
+            }
+        );
     }
 }

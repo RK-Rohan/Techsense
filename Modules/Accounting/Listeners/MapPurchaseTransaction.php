@@ -28,18 +28,26 @@ class MapPurchaseTransaction
     public function handle(PurchaseCreatedOrModified $event)
     {
         $posting = new \Modules\Accounting\Utils\OperationalPostingService();
-        if ($event->transaction->type === 'purchase_return') {
-            $posting->purchaseReturn($event->transaction, ! empty($event->isDeleted));
-            return;
-        }
-        if (! empty($event->isDeleted)) {
-            (new \Modules\Accounting\Utils\BalancedJournalService())->remove(
-                $event->transaction->business_id, 'transaction', $event->transaction->id, 'purchase_receipt',
-                $event->transaction->transaction_date ?: now(), $event->transaction->created_by, 'Purchase deleted.'
-            );
-            return;
-        }
-
-        $posting->purchase($event->transaction);
+        $transaction = $event->transaction;
+        $problems = new \Modules\Accounting\Utils\JournalProblemService();
+        $problems->run(
+            $transaction->business_id,
+            'transaction',
+            $transaction->id,
+            $transaction->type === 'purchase_return' ? 'purchase_return' : 'purchase_receipt',
+            $transaction->ref_no ?: $transaction->invoice_no,
+            function () use ($posting, $transaction, $event) {
+                if ($transaction->type === 'purchase_return') {
+                    return $posting->purchaseReturn($transaction, ! empty($event->isDeleted));
+                }
+                if (! empty($event->isDeleted)) {
+                    return (new \Modules\Accounting\Utils\BalancedJournalService())->remove(
+                        $transaction->business_id, 'transaction', $transaction->id, 'purchase_receipt',
+                        $transaction->transaction_date ?: now(), $transaction->created_by, 'Purchase deleted.'
+                    );
+                }
+                return $posting->purchase($transaction);
+            }
+        );
     }
 }

@@ -28,6 +28,7 @@ class LedgerMaintenanceController extends Controller
             'mappingResult' => null,
             'ledgerAccounts' => $this->ledgerAccounts(),
             'ledgerSeries' => $this->ledgerSeries(),
+            'journalProblems' => $this->journalProblems(),
         ]);
     }
 
@@ -36,7 +37,7 @@ class LedgerMaintenanceController extends Controller
         $this->authorizeAccess();
         [$from, $to] = $this->dateRange($request);
         $result = $this->scanLedgers($from, $to);
-        return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => $result, 'mappingResult' => null, 'ledgerAccounts' => $this->ledgerAccounts(), 'ledgerSeries' => $this->ledgerSeries()]);
+        return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => $result, 'mappingResult' => null, 'ledgerAccounts' => $this->ledgerAccounts(), 'ledgerSeries' => $this->ledgerSeries(), 'journalProblems' => $this->journalProblems()]);
     }
 
     public function createLedgers(Request $request)
@@ -46,7 +47,7 @@ class LedgerMaintenanceController extends Controller
         $scan = $this->scanLedgers($from, $to);
         if (! empty($scan['capacity_issues'])) {
             $scan['problems'] = array_merge($scan['problems'], $scan['capacity_issues']);
-            return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => $scan, 'mappingResult' => null, 'ledgerAccounts' => $this->ledgerAccounts(), 'ledgerSeries' => $this->ledgerSeries()]);
+            return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => $scan, 'mappingResult' => null, 'ledgerAccounts' => $this->ledgerAccounts(), 'ledgerSeries' => $this->ledgerSeries(), 'journalProblems' => $this->journalProblems()]);
         }
         $resolver = new AccountingLedgerResolver();
         $created = [];
@@ -68,51 +69,54 @@ class LedgerMaintenanceController extends Controller
         } catch (\DomainException $exception) {
             $scan['capacity_issues'][] = ['reference' => null, 'reason' => $exception->getMessage()];
             $scan['problems'][] = ['reference' => null, 'reason' => $exception->getMessage()];
-            return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => $scan, 'mappingResult' => null, 'ledgerAccounts' => $this->ledgerAccounts(), 'ledgerSeries' => $this->ledgerSeries()]);
+            return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => $scan, 'mappingResult' => null, 'ledgerAccounts' => $this->ledgerAccounts(), 'ledgerSeries' => $this->ledgerSeries(), 'journalProblems' => $this->journalProblems()]);
         }
         $result = $this->scanLedgers($from, $to);
         $result['created'] = $created;
-        return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => $result, 'mappingResult' => null, 'ledgerAccounts' => $this->ledgerAccounts(), 'ledgerSeries' => $this->ledgerSeries()]);
+        return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => $result, 'mappingResult' => null, 'ledgerAccounts' => $this->ledgerAccounts(), 'ledgerSeries' => $this->ledgerSeries(), 'journalProblems' => $this->journalProblems()]);
     }
 
     public function previewMappings(Request $request)
     {
         $this->authorizeAccess();
         [$from, $to] = $this->dateRange($request);
-        $type = $request->validate(['type' => 'required|in:sell,purchase,expense,sell_payment,purchase_payment,shipping_payment,investment'])['type'];
+        $type = $request->validate(['type' => 'required|in:sell,sell_return,purchase,purchase_return,expense,sell_payment,purchase_payment,expense_payment,shipping_payment,investment'])['type'];
         $result = $this->scanMappings($type, $from, $to);
-        return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => null, 'mappingResult' => $result, 'ledgerAccounts' => $this->ledgerAccounts(), 'ledgerSeries' => $this->ledgerSeries()]);
+        return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => null, 'mappingResult' => $result, 'ledgerAccounts' => $this->ledgerAccounts(), 'ledgerSeries' => $this->ledgerSeries(), 'journalProblems' => $this->journalProblems()]);
     }
 
     public function runMappings(Request $request)
     {
         $this->authorizeAccess();
         [$from, $to] = $this->dateRange($request);
-        $type = $request->validate(['type' => 'required|in:sell,purchase,expense,sell_payment,purchase_payment,shipping_payment,investment'])['type'];
+        $type = $request->validate(['type' => 'required|in:sell,sell_return,purchase,purchase_return,expense,sell_payment,purchase_payment,expense_payment,shipping_payment,investment'])['type'];
         $scan = $this->scanMappings($type, $from, $to);
         $service = new OperationalPostingService();
         $mapped = [];
         $problems = $scan['problems'];
         foreach ($scan['ready'] as $item) {
-            try {
-                if ($item['payment']) {
-                    $service->payment($item['model']);
-                } elseif ($type === 'shipping_payment') {
-                    $service->shippingPayment($item['model']);
-                } elseif ($type === 'investment') {
-                    $service->investment($item['model']);
-                } else {
-                    $service->{$type}($item['model']);
+            $sourceType = $item['payment'] ? 'transaction_payment' : ($type === 'shipping_payment' ? 'purchase_shipping_payment' : ($type === 'investment' ? 'investment_transaction' : 'transaction'));
+            $resultId = (new \Modules\Accounting\Utils\JournalProblemService())->run(
+                $this->businessId(), $sourceType, $item['model']->id, $type, $item['reference'],
+                function () use ($item, $type, $service) {
+                    if ($item['payment']) return $service->payment($item['model']);
+                    if ($type === 'shipping_payment') return $service->shippingPayment($item['model']);
+                    if ($type === 'investment') return $service->investment($item['model']);
+                    return $service->{$type}($item['model']);
                 }
+            );
+            if ($resultId) {
                 $mapped[] = ['reference' => $item['reference'], 'id' => $item['model']->id];
-            } catch (\Throwable $exception) {
-                $problems[] = ['reference' => $item['reference'], 'reason' => $exception->getMessage()];
+            } else {
+                $reason = DB::table('accounting_journal_problems')->where('business_id', $this->businessId())
+                    ->where('source_type', $sourceType)->where('source_id', $item['model']->id)->value('reason');
+                $problems[] = ['reference' => $item['reference'], 'reason' => $reason ?: 'Journal posting did not return a mapping.'];
             }
         }
         $result = $this->scanMappings($type, $from, $to);
         $result['mapped_now'] = $mapped;
         $result['problems'] = $problems;
-        return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => null, 'mappingResult' => $result, 'ledgerAccounts' => $this->ledgerAccounts(), 'ledgerSeries' => $this->ledgerSeries()]);
+        return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => null, 'mappingResult' => $result, 'ledgerAccounts' => $this->ledgerAccounts(), 'ledgerSeries' => $this->ledgerSeries(), 'journalProblems' => $this->journalProblems()]);
     }
 
     public function mergeLedgers(Request $request)
@@ -245,11 +249,11 @@ class LedgerMaintenanceController extends Controller
     protected function scanMappings($type, Carbon $from, Carbon $to)
     {
         $businessId = $this->businessId();
-        $isPayment = in_array($type, ['sell_payment', 'purchase_payment'], true);
+        $isPayment = in_array($type, ['sell_payment', 'purchase_payment', 'expense_payment'], true);
         $isShippingPayment = $type === 'shipping_payment';
         $isInvestment = $type === 'investment';
         if ($isPayment) {
-            $transactionType = $type === 'sell_payment' ? 'sell' : 'purchase';
+            $transactionType = $type === 'sell_payment' ? 'sell' : ($type === 'purchase_payment' ? 'purchase' : 'expense');
             $models = TransactionPayment::where('business_id', $businessId)->whereBetween('paid_on', [$from, $to])->with('transaction')->get()
                 ->filter(function ($payment) use ($transactionType) { return $payment->transaction && $payment->transaction->type === $transactionType; });
             $sourceType = 'transaction_payment';
@@ -262,7 +266,7 @@ class LedgerMaintenanceController extends Controller
                 ->with('investment')->get();
             $sourceType = 'investment_transaction';
         } else {
-            $status = $type === 'sell' ? 'final' : ($type === 'purchase' ? 'received' : 'final');
+            $status = $type === 'purchase' ? 'received' : 'final';
             $models = Transaction::where('business_id', $businessId)->where('type', $type)->where('status', $status)
                 ->whereBetween('transaction_date', [$from, $to])->get();
             $sourceType = 'transaction';
@@ -272,7 +276,10 @@ class LedgerMaintenanceController extends Controller
         $problems = [];
         $mapped = 0;
         foreach ($models as $model) {
-            $purpose = $isPayment ? ($model->is_advance ? 'advance' : 'payment') : ($isShippingPayment ? 'shipping_payment' : ($isInvestment ? 'investment_flow' : ['sell' => 'sales_invoice', 'purchase' => 'purchase_receipt', 'expense' => 'expense'][$type]));
+            $purpose = $isPayment ? ($model->is_advance ? 'advance' : 'payment') : ($isShippingPayment ? 'shipping_payment' : ($isInvestment ? 'investment_flow' : [
+                'sell' => 'sales_invoice', 'sell_return' => 'sales_return', 'purchase' => 'purchase_receipt',
+                'purchase_return' => 'purchase_return', 'expense' => 'expense',
+            ][$type]));
             $source = DB::table('accounting_journal_sources')->where('business_id', $businessId)->where('source_type', $sourceType)
                 ->where('source_id', $model->id)->where('purpose', $purpose)->first();
             if ($source && $source->current_mapping_id) {
@@ -297,11 +304,18 @@ class LedgerMaintenanceController extends Controller
             if (! $model->transaction && (! $model->is_advance || empty($model->payment_for))) {
                 return 'Payment has no source invoice or advance contact.';
             }
-            if ($model->method !== 'advance' && empty($model->account_id)) {
+            if ($model->method !== 'advance' && strtolower((string) $model->method) !== 'cash' && empty($model->account_id)) {
                 return 'Payment account or payment type is unclear.';
             }
             if ((float) $model->amount < 0 || ((float) $model->amount + (float) $model->vds_amount + (float) $model->ait_amount) <= 0) {
                 return 'Payment amount is invalid or zero.';
+            }
+            if ($model->method !== 'advance') {
+                try {
+                    (new AccountingLedgerResolver())->cashAccount($this->businessId(), $model->account_id, $model->method);
+                } catch (\Throwable $exception) {
+                    return $exception->getMessage();
+                }
             }
             return null;
         }
@@ -313,11 +327,49 @@ class LedgerMaintenanceController extends Controller
             return 'Investor, bank/cash account or amount is unclear.';
         }
 
-        if (in_array($type, ['sell', 'purchase'], true) && empty($model->contact_id)) {
+        if (in_array($type, ['sell', 'purchase', 'purchase_return'], true) && empty($model->contact_id)) {
             return ucfirst($type).' customer/supplier is blank.';
+        }
+        if ($type === 'sell') {
+            $contact = Contact::where('business_id', $this->businessId())->find($model->contact_id);
+            if (! $contact || trim((string) $contact->supplier_business_name) === '') {
+                return 'Customer company name is missing; contact person name will not be used as the receivable subledger.';
+            }
+            if ((float) $model->tax_amount > 0 && empty($model->tax_id)) {
+                return 'Invoice has a VAT amount but no selected VAT rule.';
+            }
+            if (DB::table('transaction_sell_lines')->where('transaction_id', $model->id)->whereNull('parent_sell_line_id')
+                ->where('item_tax', '>', 0)->whereNull('tax_id')->exists() && empty($model->item_tax_rate_id)) {
+                return 'Invoice has an item charge without a selected tax rule; Item Tax cannot be classified safely.';
+            }
+        }
+        if ($type === 'sell_return' && empty($model->return_parent_id)) {
+            return 'Sales return has no original sales invoice to reverse.';
+        }
+        if ($type === 'purchase_return' && empty($model->return_parent_id)) {
+            return 'Purchase return has no original purchase to reverse.';
         }
         if ((float) $model->final_total < 0) {
             return 'Final amount is negative.';
+        }
+        if ((float) $model->final_total <= 0) {
+            return 'Final amount is zero; no journal was guessed.';
+        }
+        if ($type === 'purchase') {
+            if ((float) $model->tax_amount > 0 && empty($model->tax_id)) {
+                return 'Purchase has a VAT amount but no selected VAT rule.';
+            }
+            if (DB::table('purchase_lines')->where('transaction_id', $model->id)->where('item_tax', '>', 0)->whereNull('tax_id')->exists() && empty($model->item_tax_rate_id)) {
+                return 'Purchase has an item charge without a selected tax rule; Item Tax cannot be classified safely.';
+            }
+        }
+        if ($type === 'expense') {
+            if (empty($model->expense_category_id) || ! \App\ExpenseCategory::find($model->expense_category_id)) {
+                return 'Expense category is missing; an expense or fixed-asset ledger cannot be selected safely.';
+            }
+            if ((float) $model->tax_amount > 0 && empty($model->tax_id)) {
+                return 'Expense has a tax amount but no selected tax rule.';
+            }
         }
         if ($type === 'purchase' && (float) $model->shipping_charges > 0) {
             $hasAllocation = DB::table('purchase_shipping_allocations')->where('transaction_id', $model->id)->exists();
@@ -358,6 +410,12 @@ class LedgerMaintenanceController extends Controller
     {
         return AccountingAccount::where('business_id', $this->businessId())->where('is_control_ledger', false)
             ->where('status', 'active')->orderBy('gl_code')->get(['id', 'gl_code', 'name']);
+    }
+
+    protected function journalProblems()
+    {
+        return DB::table('accounting_journal_problems')->where('business_id', $this->businessId())
+            ->where('status', 'open')->orderByDesc('last_seen_at')->limit(200)->get();
     }
 
     protected function authorizeAccess()

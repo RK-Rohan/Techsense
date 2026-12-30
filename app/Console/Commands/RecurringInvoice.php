@@ -168,6 +168,9 @@ class RecurringInvoice extends Command
                         $this->notificationUtil->recurringInvoiceNotification($admin, $recurring_invoice);
                     }
                     DB::commit();
+                    if ($recurring_invoice->status === 'final') {
+                        \App\Events\SellCreatedOrModified::dispatch($recurring_invoice->fresh());
+                    }
                 } catch (\Exception $e) {
                     DB::rollBack();
                     \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());

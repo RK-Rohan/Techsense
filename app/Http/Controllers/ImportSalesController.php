@@ -432,6 +432,7 @@ class ImportSalesController extends Controller
                 'pos_settings' => $pos_settings,
             ];
             $this->transactionUtil->mapPurchaseSell($business, $transaction->sell_lines, 'purchase');
+            event(new \App\Events\SellCreatedOrModified($transaction));
         }
     }
 

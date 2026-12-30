@@ -12,11 +12,23 @@ class PurchaseShippingPayment extends Model
     protected static function booted()
     {
         static::saved(function (self $payment) {
-            (new \Modules\Accounting\Utils\OperationalPostingService())->shippingPayment($payment);
+            (new \Modules\Accounting\Utils\JournalProblemService())->run(
+                $payment->business_id, 'purchase_shipping_payment', $payment->id, 'shipping_payment',
+                'Shipping payment '.$payment->id,
+                function () use ($payment) {
+                    return (new \Modules\Accounting\Utils\OperationalPostingService())->shippingPayment($payment);
+                }
+            );
         });
 
         static::deleted(function (self $payment) {
-            (new \Modules\Accounting\Utils\OperationalPostingService())->shippingPayment($payment, true);
+            (new \Modules\Accounting\Utils\JournalProblemService())->run(
+                $payment->business_id, 'purchase_shipping_payment', $payment->id, 'shipping_payment',
+                'Shipping payment '.$payment->id,
+                function () use ($payment) {
+                    return (new \Modules\Accounting\Utils\OperationalPostingService())->shippingPayment($payment, true);
+                }
+            );
         });
     }
 

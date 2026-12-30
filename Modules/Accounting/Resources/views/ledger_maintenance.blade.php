@@ -11,6 +11,25 @@
     @if(session('status'))<div class="alert {{ session('status.success') ? 'alert-success' : 'alert-danger' }}">{{ session('status.msg') }}</div>@endif
     @if($errors->any())<div class="alert alert-danger">{{ $errors->first() }}</div>@endif
     <div class="box box-info">
+        <div class="box-header with-border"><h3 class="box-title">Automatic Journal Problems</h3></div>
+        <div class="box-body">
+            @php($openJournalProblems = $journalProblems ?? collect())
+            <p><strong>{{ $openJournalProblems->count() }}</strong> documents need accounting review. Missing account, tax classification, payment account, carrier allocation, or amount will be listed here without creating a guessed journal.</p>
+            @if($openJournalProblems->isEmpty())
+                <div class="alert alert-success">No automatic journal problems are open.</div>
+            @else
+                <table class="table table-bordered table-striped">
+                    <thead><tr><th>Type</th><th>Reference</th><th>Reason</th><th>Attempts</th><th>Last checked</th></tr></thead>
+                    <tbody>
+                    @foreach($openJournalProblems as $problem)
+                        <tr><td>{{ ucfirst(str_replace('_', ' ', $problem->source_kind)) }}</td><td>{{ $problem->source_reference ?: $problem->source_id }}</td><td>{{ $problem->reason }}</td><td>{{ $problem->attempts }}</td><td>{{ $problem->last_seen_at }}</td></tr>
+                    @endforeach
+                    </tbody>
+                </table>
+            @endif
+        </div>
+    </div>
+    <div class="box box-info">
         <div class="box-header with-border"><h3 class="box-title">GL Prefix Series Capacity</h3></div>
         <div class="box-body table-responsive">
             <table class="table table-bordered table-striped table-condensed">
@@ -95,7 +114,7 @@
                 @csrf
                 <label for="mapping_type">Type</label>
                 <select id="mapping_type" class="form-control" name="type" required>
-                    @foreach(['sell' => 'Sales', 'sell_payment' => 'Sales Payments', 'purchase' => 'Purchases', 'purchase_payment' => 'Purchase Payments', 'shipping_payment' => 'Shipping Payments', 'expense' => 'Expenses', 'investment' => 'Investor Transactions'] as $key => $label)
+                    @foreach(['sell' => 'Sales', 'sell_payment' => 'Sales Payments', 'sell_return' => 'Sales Returns', 'purchase' => 'Purchases', 'purchase_payment' => 'Purchase Payments', 'purchase_return' => 'Purchase Returns', 'shipping_payment' => 'Shipping Payments', 'expense' => 'Expenses', 'expense_payment' => 'Expense Payments', 'investment' => 'Investor Transactions'] as $key => $label)
                         <option value="{{ $key }}" @selected(($mappingResult['type'] ?? '') === $key)>{{ $label }}</option>
                     @endforeach
                 </select>

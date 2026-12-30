@@ -30,10 +30,24 @@ class OperationalPostingService
         }
 
         $businessId = $transaction->business_id;
+        if ((float) $transaction->final_total <= 0) {
+            throw new \DomainException('Sales invoice total must be greater than zero before a journal can be posted.');
+        }
         $customer = $this->ledgers->customer($businessId, $transaction->contact_id);
         $revenue = $this->ledgers->byCode($businessId, '4001');
-        $vat = $this->ledgers->byCode($businessId, '2120');
-        $vatAmount = round((float) $transaction->tax_amount, 4, PHP_ROUND_HALF_UP);
+        $orderVat = round((float) $transaction->tax_amount, 4, PHP_ROUND_HALF_UP);
+        $sellLines = $transaction->sell_lines()->whereNull('parent_sell_line_id')->get(['quantity', 'item_tax', 'tax_id']);
+        $itemVat = round((float) $sellLines->sum(function ($line) { return (float) $line->quantity * (float) $line->item_tax; }), 4, PHP_ROUND_HALF_UP);
+        if ($orderVat > 0 && empty($transaction->tax_id)) {
+            throw new \DomainException('Invoice has a VAT amount but no selected VAT rule.');
+        }
+        if ($itemVat > 0 && empty($transaction->item_tax_rate_id) && $sellLines->contains(function ($line) {
+            return (float) $line->item_tax > 0 && empty($line->tax_id);
+        })) {
+            throw new \DomainException('Invoice has an item charge without a selected tax rule; Item Tax cannot be classified safely.');
+        }
+        $vatAmount = round($orderVat + $itemVat, 4, PHP_ROUND_HALF_UP);
+        $vat = $vatAmount > 0 ? $this->ledgers->byCode($businessId, '2120') : null;
         $grandTotal = round((float) $transaction->final_total, 4, PHP_ROUND_HALF_UP);
         $discountAmount = round((float) $transaction->discount_amount, 4, PHP_ROUND_HALF_UP);
         if ($transaction->discount_type === 'percentage') {
@@ -74,8 +88,20 @@ class OperationalPostingService
 
         $parent = $transaction->return_parent ?: Transaction::where('business_id', $businessId)->findOrFail($transaction->return_parent_id);
         $total = round((float) $transaction->final_total, 4, PHP_ROUND_HALF_UP);
+        if ($total <= 0) throw new \DomainException('Sales return amount must be greater than zero.');
         $ratio = (float) $parent->final_total > 0 ? min($total / (float) $parent->final_total, 1) : 0;
-        $vatAmount = round((float) $parent->tax_amount * $ratio, 4, PHP_ROUND_HALF_UP);
+        $parentItemVat = (float) $parent->item_tax_amount;
+        if ($parentItemVat <= 0) {
+            $parentItemVat = (float) $parent->sell_lines()->whereNull('parent_sell_line_id')
+                ->selectRaw('COALESCE(SUM(quantity * item_tax), 0) as item_tax_total')->value('item_tax_total');
+        }
+        if ((float) $parent->tax_amount > 0 && empty($parent->tax_id)) {
+            throw new \DomainException('Original invoice has a VAT amount but no selected VAT rule; return cannot be classified safely.');
+        }
+        if ($parentItemVat > 0 && empty($parent->item_tax_rate_id) && $parent->sell_lines()->whereNull('parent_sell_line_id')->where('item_tax', '>', 0)->whereNull('tax_id')->exists()) {
+            throw new \DomainException('Original invoice has an item charge without a selected tax rule; return cannot be classified safely.');
+        }
+        $vatAmount = round(((float) $parent->tax_amount + $parentItemVat) * $ratio, 4, PHP_ROUND_HALF_UP);
         $salesReturns = $this->ledgers->byCode($businessId, '4003');
         $contactId = $transaction->contact_id ?: $parent->contact_id;
         $customer = $this->ledgers->customer($businessId, $contactId);
@@ -95,7 +121,8 @@ class OperationalPostingService
     protected function postReturnedCost(Transaction $return, Transaction $parent)
     {
         $businessId = $return->business_id;
-        if (! DB::getSchemaBuilder()->hasColumn('transaction_sell_lines_purchase_lines', 'qty_returned')) {
+        if (! DB::getSchemaBuilder()->hasTable('transaction_sell_lines_purchase_lines')
+            || ! DB::getSchemaBuilder()->hasColumn('transaction_sell_lines_purchase_lines', 'qty_returned')) {
             return null;
         }
         $costs = DB::table('transaction_sell_lines_purchase_lines as tspl')
@@ -134,6 +161,9 @@ class OperationalPostingService
     protected function postDeliveryCost(Transaction $transaction)
     {
         $businessId = $transaction->business_id;
+        if (! DB::getSchemaBuilder()->hasTable('transaction_sell_lines_purchase_lines')) {
+            return null;
+        }
         $costs = DB::table('transaction_sell_lines_purchase_lines as tspl')
             ->join('transaction_sell_lines as tsl', 'tsl.id', '=', 'tspl.sell_line_id')
             ->join('purchase_lines as pl', 'pl.id', '=', 'tspl.purchase_line_id')
@@ -175,13 +205,21 @@ class OperationalPostingService
         }
 
         $businessId = $transaction->business_id;
+        if ((float) $transaction->final_total <= 0) {
+            throw new \DomainException('Received purchase total must be greater than zero before a journal can be posted.');
+        }
         $supplier = $this->ledgers->supplier($businessId, $transaction->contact_id);
         $purchases = $this->ledgers->byCode($businessId, '5001');
-        $inputVat = $this->ledgers->byCode($businessId, '1403');
         $carriage = $this->ledgers->byCode($businessId, '5004');
         $productBase = round((float) $transaction->purchase_lines()->selectRaw('COALESCE(SUM(quantity * purchase_price), 0) as product_total')->value('product_total'), 4, PHP_ROUND_HALF_UP);
         $lineVat = round((float) $transaction->purchase_lines()->selectRaw('COALESCE(SUM(quantity * item_tax), 0) as item_tax_total')->value('item_tax_total'), 4, PHP_ROUND_HALF_UP);
         $orderVat = round((float) $transaction->tax_amount, 4, PHP_ROUND_HALF_UP);
+        if ($orderVat > 0 && empty($transaction->tax_id)) {
+            throw new \DomainException('Purchase has a VAT amount but no selected VAT rule.');
+        }
+        if ($lineVat > 0 && empty($transaction->item_tax_rate_id) && $transaction->purchase_lines()->where('item_tax', '>', 0)->whereNull('tax_id')->exists()) {
+            throw new \DomainException('Purchase has an item charge without a selected tax rule; Item Tax cannot be classified safely.');
+        }
 
         $allocations = DB::table('purchase_shipping_allocations')->where('transaction_id', $transaction->id)->get();
         if ($allocations->isEmpty() && (float) $transaction->shipping_charges > 0) {
@@ -201,14 +239,17 @@ class OperationalPostingService
         }
 
         $taxTotal = round($lineVat + $orderVat, 4, PHP_ROUND_HALF_UP);
+        $inputVat = $taxTotal > 0 ? $this->ledgers->byCode($businessId, '1403') : null;
         $advance = round((float) TransactionPayment::where('transaction_id', $transaction->id)->where('is_advance', 1)->where('is_return', 0)->sum('amount'), 4, PHP_ROUND_HALF_UP);
         $advanceApplied = min($advance, round($productBase + $taxTotal, 4, PHP_ROUND_HALF_UP));
         $supplierDue = round($productBase + $taxTotal - $advanceApplied, 4, PHP_ROUND_HALF_UP);
 
         $lines = [
             ['accounting_account_id' => $purchases->id, 'amount' => $productBase, 'type' => 'debit'],
-            ['accounting_account_id' => $inputVat->id, 'amount' => $taxTotal, 'type' => 'debit'],
         ];
+        if ($taxTotal > 0) {
+            $lines[] = ['accounting_account_id' => $inputVat->id, 'amount' => $taxTotal, 'type' => 'debit'];
+        }
         if ($shippingTotal > 0) {
             $lines[] = ['accounting_account_id' => $carriage->id, 'amount' => $shippingTotal, 'type' => 'debit'];
         }
@@ -252,9 +293,13 @@ class OperationalPostingService
 
         $supplier = $this->ledgers->supplier($businessId, $transaction->contact_id);
         $purchase = $this->ledgers->byCode($businessId, '5001');
-        $inputVat = $this->ledgers->byCode($businessId, '1403');
         $total = round((float) $transaction->final_total, 4, PHP_ROUND_HALF_UP);
+        if ($total <= 0) throw new \DomainException('Purchase return amount must be greater than zero.');
         $tax = min(round((float) $transaction->tax_amount, 4, PHP_ROUND_HALF_UP), $total);
+        if ($tax > 0 && empty($transaction->tax_id)) {
+            throw new \DomainException('Purchase return has a VAT amount but no selected VAT rule.');
+        }
+        $inputVat = $tax > 0 ? $this->ledgers->byCode($businessId, '1403') : null;
         $product = round($total - $tax, 4, PHP_ROUND_HALF_UP);
         $lines = [
             ['accounting_account_id' => $supplier->id, 'amount' => $total, 'type' => 'debit', 'subledger_type' => 'supplier', 'subledger_id' => $transaction->contact_id],
@@ -276,7 +321,14 @@ class OperationalPostingService
 
         $businessId = $transaction->business_id;
         $category = $transaction->expense_category_id ? \App\ExpenseCategory::find($transaction->expense_category_id) : null;
-        $categoryName = $category ? $category->name : 'General Expenses';
+        if (! $category) throw new \DomainException('Expense category is missing; an expense or fixed-asset ledger cannot be selected safely.');
+        $categoryName = $category->name;
+        if ((float) $transaction->final_total <= 0) {
+            throw new \DomainException('Expense total must be greater than zero before a journal can be posted.');
+        }
+        if ((float) $transaction->tax_amount > 0 && empty($transaction->tax_id)) {
+            throw new \DomainException('Expense has a tax amount but no selected tax rule.');
+        }
         $expenseAccount = null;
         if ($transaction->expense_category_id && $transaction->location_id) {
             $location = \App\BusinessLocation::find($transaction->location_id);
@@ -321,6 +373,9 @@ class OperationalPostingService
         }
         $amount = round((float) $payment->amount, 4, PHP_ROUND_HALF_UP);
         $isReturn = (bool) $payment->is_return;
+        if ($amount < 0 || ($amount + (float) $payment->vds_amount + (float) $payment->ait_amount) <= 0) {
+            throw new \DomainException('Payment amount is invalid or zero.');
+        }
 
         if (! $transaction) {
             if (! $payment->is_advance || empty($payment->payment_for)) {
@@ -330,14 +385,14 @@ class OperationalPostingService
             $cash = $this->ledgers->cashAccount($businessId, $payment->account_id, $payment->method);
             if ($contact->type === 'supplier') {
                 $advanceParent = $this->ledgers->control($businessId, '1400', 'advance', 'asset');
-                $advance = $this->ledgers->subledger($businessId, $advanceParent, 'supplier_advance', $contact->id, $contact->name);
+                $advance = $this->ledgers->subledger($businessId, $advanceParent, 'supplier_advance', $contact->id, $this->ledgers->supplierCompanyName($contact));
                 $lines = [
                     ['accounting_account_id' => $advance->id, 'amount' => $amount, 'type' => $isReturn ? 'credit' : 'debit', 'subledger_type' => 'supplier', 'subledger_id' => $contact->id],
                     ['accounting_account_id' => $cash->id, 'amount' => $amount, 'type' => $isReturn ? 'debit' : 'credit'],
                 ];
             } else {
                 $depositParent = $this->ledgers->control($businessId, '2700', 'deferred', 'liability');
-                $deposit = $this->ledgers->subledger($businessId, $depositParent, 'customer_advance', $contact->id, $contact->name);
+                $deposit = $this->ledgers->subledger($businessId, $depositParent, 'customer_advance', $contact->id, $this->ledgers->customerCompanyName($contact));
                 $lines = [
                     ['accounting_account_id' => $cash->id, 'amount' => $amount, 'type' => $isReturn ? 'credit' : 'debit'],
                     ['accounting_account_id' => $deposit->id, 'amount' => $amount, 'type' => $isReturn ? 'debit' : 'credit', 'subledger_type' => 'customer', 'subledger_id' => $contact->id],
@@ -359,7 +414,7 @@ class OperationalPostingService
             }
             $settled = round($amount + $vds + $ait, 4, PHP_ROUND_HALF_UP);
             if ($payment->method === 'advance') {
-                $deposit = $this->ledgers->subledger($businessId, $this->ledgers->control($businessId, '2700', 'deferred', 'liability'), 'customer_advance', $transaction->contact_id, $transaction->contact->name);
+                $deposit = $this->ledgers->subledger($businessId, $this->ledgers->control($businessId, '2700', 'deferred', 'liability'), 'customer_advance', $transaction->contact_id, $receivable->name);
                 $lines = [
                     ['accounting_account_id' => $deposit->id, 'amount' => $settled, 'type' => $isReturn ? 'credit' : 'debit', 'subledger_type' => 'customer', 'subledger_id' => $transaction->contact_id],
                     ['accounting_account_id' => $receivable->id, 'amount' => $settled, 'type' => $isReturn ? 'debit' : 'credit', 'subledger_type' => 'customer_company', 'subledger_id' => $receivable->source_id],
@@ -402,7 +457,7 @@ class OperationalPostingService
         } elseif ($transaction->type === 'sell_return') {
             $receivable = $this->ledgers->customer($businessId, $transaction->contact_id);
             $lines = [
-                ['accounting_account_id' => $receivable->id, 'amount' => $amount, 'type' => $isReturn ? 'credit' : 'debit', 'subledger_type' => 'customer', 'subledger_id' => $transaction->contact_id],
+                ['accounting_account_id' => $receivable->id, 'amount' => $amount, 'type' => $isReturn ? 'credit' : 'debit', 'subledger_type' => 'customer_company', 'subledger_id' => $receivable->source_id],
                 ['accounting_account_id' => $cash->id, 'amount' => $amount, 'type' => $isReturn ? 'debit' : 'credit'],
             ];
         } elseif ($transaction->type === 'purchase_return') {
@@ -413,9 +468,9 @@ class OperationalPostingService
             ];
         } elseif ($transaction->type === 'expense') {
             $category = $transaction->expense_category_id ? \App\ExpenseCategory::find($transaction->expense_category_id) : null;
-            $expense = $this->expensePayable($businessId, $category ? $category->name : 'General Expenses');
+            $payable = $this->expensePayable($businessId, $category ? $category->name : 'General Expenses');
             $lines = [
-                ['accounting_account_id' => $expense->id, 'amount' => $amount, 'type' => $isReturn ? 'credit' : 'debit'],
+                ['accounting_account_id' => $payable->id, 'amount' => $amount, 'type' => $isReturn ? 'credit' : 'debit'],
                 ['accounting_account_id' => $cash->id, 'amount' => $amount, 'type' => $isReturn ? 'debit' : 'credit'],
             ];
         } else {
@@ -471,6 +526,7 @@ class OperationalPostingService
         $investor = $this->ledgers->investor($businessId, $investment->investor_id);
         $cash = $this->ledgers->cashAccount($businessId, $entry->account_id, null);
         $amount = round((float) $entry->amount, 4, PHP_ROUND_HALF_UP);
+        if ($amount <= 0) throw new \DomainException('Investor transaction amount must be greater than zero.');
         if ($entry->type === InvestmentTransaction::TYPE_RETURN) {
             $funded = (float) InvestmentTransaction::where('investment_id', $investment->id)
                 ->whereIn('type', [InvestmentTransaction::TYPE_INVESTMENT, InvestmentTransaction::TYPE_TOP_UP])->sum('amount');
@@ -506,6 +562,7 @@ class OperationalPostingService
         $carrier = $this->ledgers->carrier($payment->business_id, $payment->shipping_line_id);
         $cash = $this->ledgers->cashAccount($payment->business_id, $payment->account_id, null);
         $amount = round((float) $payment->amount, 4, PHP_ROUND_HALF_UP);
+        if ($amount <= 0) throw new \DomainException('Shipping payment amount must be greater than zero.');
         $lines = [
             ['accounting_account_id' => $carrier->id, 'amount' => $amount, 'type' => 'debit', 'subledger_type' => 'shipping_line', 'subledger_id' => $payment->shipping_line_id],
             ['accounting_account_id' => $cash->id, 'amount' => $amount, 'type' => 'credit'],
