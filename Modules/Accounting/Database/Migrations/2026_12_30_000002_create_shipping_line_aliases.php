@@ -25,7 +25,7 @@ class CreateShippingLineAliases extends Migration
 
         $groups = [
             'Hand Carry' => ['CN TO BD HAND CARRY'],
-            'Moittry' => ['CN TO BD by AIR - MOITTRY', 'Moitrry', 'CN TO BD by AIR - MOITTRY + India', 'CN TO BD BY AIR'],
+            'Moittry' => ['CN TO BD by AIR - MOITTRY', 'Moitrry', 'CN TO BD by AIR - MOITTRY + India', 'CN TO BD BY AIR', 'CN to BD Shipping cost Moitry'],
         ];
         foreach ($groups as $canonicalName => $aliases) {
             $shippingLines = DB::table('shipping_lines')->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($canonicalName)])->get();
