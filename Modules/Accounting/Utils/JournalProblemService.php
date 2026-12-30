@@ -36,6 +36,7 @@ class JournalProblemService
 
         $existing = DB::table('accounting_journal_problems')->where('business_id', $businessId)
             ->where('source_type', $sourceType)->where('source_id', $sourceId)->first();
+        $notifyAdmins = ! $existing || $existing->status !== 'open';
         $values = [
             'source_kind' => $sourceKind,
             'source_reference' => $reference,
@@ -55,6 +56,32 @@ class JournalProblemService
                 'source_id' => $sourceId,
                 'created_at' => now(),
             ]);
+        }
+
+        if ($notifyAdmins && Schema::hasTable('users')) {
+            try {
+                $notification = new \App\Notifications\AutomaticJournalProblemNotification([
+                    'title' => 'Automatic journal needs review',
+                    'business_id' => $businessId,
+                    'source_type' => $sourceType,
+                    'source_id' => $sourceId,
+                    'source_kind' => $sourceKind,
+                    'reference' => $reference,
+                    'reason' => mb_substr((string) $reason, 0, 1000),
+                ]);
+                \App\User::where('business_id', $businessId)->get()->each(function ($user) use ($businessId, $notification) {
+                    if ($user->hasRole('Admin#'.$businessId)) {
+                        $user->notify($notification);
+                    }
+                });
+            } catch (\Throwable $exception) {
+                Log::warning('Could not send automatic journal problem notification.', [
+                    'business_id' => $businessId,
+                    'source_type' => $sourceType,
+                    'source_id' => $sourceId,
+                    'reason' => $exception->getMessage(),
+                ]);
+            }
         }
     }
 
