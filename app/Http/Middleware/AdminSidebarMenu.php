@@ -223,7 +223,7 @@ class AdminSidebarMenu
                             );
                         }
 
-                        if (! empty($common_settings['enable_purchase_order']) && (auth()->user()->can('purchase_order.view_all') || auth()->user()->can('purchase_order.view_own'))) {
+                        if (! empty($common_settings['enable_purchase_order']) && (auth()->user()->can('purchase_order.view_all') || auth()->user()->can('purchase_order.view_own') || auth()->user()->can('so.view_all') || auth()->user()->can('so.view_own') || auth()->user()->can('so.create'))) {
                             $sub->url(
                                 action([\App\Http\Controllers\PurchaseOrderController::class, 'index']),
                                 __('lang_v1.purchase_order'),

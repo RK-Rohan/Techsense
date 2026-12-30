@@ -117,6 +117,11 @@ class SalesOrderController extends Controller
             ->whereHas('purchase_lines', function ($query) use ($order) {
                 $query->whereIn('sales_order_line_id', $order->sell_lines()->select('id'));
             })->with('purchase_lines')->orderBy('id')->get();
+        if (! auth()->user()->can('purchase_order.view_all')
+            && ! auth()->user()->can('so.view_all')
+            && ! auth()->user()->can('so.view_own')) {
+            $purchaseOrders = $purchaseOrders->where('created_by', auth()->id())->values();
+        }
         $allocations = \App\Models\SalesOrderReceiptAllocation::where('sales_order_id', $order->id)
             ->with(['receiptLine.transaction', 'receiptLine.product'])->orderBy('id')->get();
         $deliveries = DB::table('sales_order_deliveries')->where('sales_order_id', $order->id)->orderBy('delivered_at')->get();

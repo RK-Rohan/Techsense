@@ -78,7 +78,12 @@ class PurchaseOrderController extends Controller
      */
     public function index()
     {
-        if (! auth()->user()->can('purchase_order.view_all') && ! auth()->user()->can('purchase_order.view_own')) {
+        $purchaseOrderViewAll = auth()->user()->can('purchase_order.view_all');
+        $purchaseOrderViewOwn = auth()->user()->can('purchase_order.view_own');
+        $salesOrderViewAll = auth()->user()->can('so.view_all');
+        $salesOrderViewOwn = auth()->user()->can('so.view_own');
+        $salesOrderCreate = auth()->user()->can('so.create');
+        if (! $purchaseOrderViewAll && ! $purchaseOrderViewOwn && ! $salesOrderViewAll && ! $salesOrderViewOwn && ! $salesOrderCreate) {
             abort(403, 'Unauthorized action.');
         }
 
@@ -143,16 +148,45 @@ class PurchaseOrderController extends Controller
                             ->whereDate('transactions.transaction_date', '<=', $end);
             }
 
-            if (! auth()->user()->can('purchase_order.view_all') && auth()->user()->can('purchase_order.view_own')) {
-                $purchase_orders->where('transactions.created_by', request()->session()->get('user.id'));
+            if (! $purchaseOrderViewAll) {
+                $userId = (int) request()->session()->get('user.id');
+                $purchase_orders->where(function ($access) use ($purchaseOrderViewOwn, $salesOrderViewAll, $salesOrderViewOwn, $salesOrderCreate, $business_id, $userId) {
+                    $hasScope = false;
+                    $addLinkedSalesOrderScope = function ($method, $ownSalesOrdersOnly) use ($access, $business_id, $userId) {
+                        $this->addLinkedSalesOrderExists($access, $method, $ownSalesOrdersOnly, $business_id, $userId);
+                    };
+
+                    if ($purchaseOrderViewOwn) {
+                        $access->where('transactions.created_by', $userId);
+                        $hasScope = true;
+                    }
+                    if ($salesOrderViewAll) {
+                        $addLinkedSalesOrderScope($hasScope ? 'orWhereExists' : 'whereExists', false);
+                        $hasScope = true;
+                    }
+                    if ($salesOrderViewOwn) {
+                        $addLinkedSalesOrderScope($hasScope ? 'orWhereExists' : 'whereExists', true);
+                        $hasScope = true;
+                    }
+                    if ($salesOrderCreate) {
+                        $method = $hasScope ? 'orWhere' : 'where';
+                        $access->{$method}(function ($ownPurchaseOrder) use ($business_id, $userId) {
+                            $ownPurchaseOrder->where('transactions.created_by', $userId);
+                            $this->addLinkedSalesOrderExists($ownPurchaseOrder, 'whereExists', false, $business_id, $userId);
+                        });
+                        $hasScope = true;
+                    }
+                    if (! $hasScope) $access->whereRaw('1 = 0');
+                });
             }
 
             if (! empty(request()->input('shipping_status'))) {
                 $purchase_orders->where('transactions.shipping_status', request()->input('shipping_status'));
             }
 
+            $canViewPurchaseOrder = $purchaseOrderViewAll || $purchaseOrderViewOwn || $salesOrderViewAll || $salesOrderViewOwn || $salesOrderCreate;
             return Datatables::of($purchase_orders)
-                ->addColumn('action', function ($row) use ($is_admin) {
+                ->addColumn('action', function ($row) use ($is_admin, $canViewPurchaseOrder) {
                     $html = '<div class="btn-group">
                             <button type="button" class="btn btn-info dropdown-toggle btn-xs" 
                                 data-toggle="dropdown" aria-expanded="false">'.
@@ -161,12 +195,12 @@ class PurchaseOrderController extends Controller
                                 </span>
                             </button>
                             <ul class="dropdown-menu dropdown-menu-left" role="menu">';
-                    if (auth()->user()->can('purchase_order.view_all') || auth()->user()->can('purchase_order.view_own')) {
+                    if ($canViewPurchaseOrder) {
                         $html .= '<li><a href="#" data-href="'.action([\App\Http\Controllers\PurchaseOrderController::class, 'show'], [$row->id]).'" class="btn-modal" data-container=".view_modal"><i class="fas fa-eye" aria-hidden="true"></i>'.__('messages.view').'</a></li>';
 
                         $html .= '<li><a href="#" class="print-invoice" data-href="'.action([\App\Http\Controllers\PurchaseController::class, 'printInvoice'], [$row->id]).'"><i class="fas fa-print" aria-hidden="true"></i>'.__('messages.print').'</a></li>';
                     }
-                    if ((auth()->user()->can('purchase_order.view_all') || auth()->user()->can('purchase_order.view_own'))) {
+                    if ($canViewPurchaseOrder) {
                         $html .= '<li><a href="'.route('purchaseOrder.downloadPdf', [$row->id]).'" target="_blank"><i class="fas fa-print" aria-hidden="true"></i> '.__('lang_v1.download_pdf').'</a></li>';
                     }
                     if (auth()->user()->can('purchase.create')
@@ -185,7 +219,7 @@ class PurchaseOrderController extends Controller
                         $html .= '<li><a href="#" data-href="'.action([\App\Http\Controllers\SellController::class, 'editShipping'], [$row->id]).'" class="btn-modal" data-container=".view_modal"><i class="fas fa-truck" aria-hidden="true"></i>'.__('lang_v1.edit_shipping').'</a></li>';
                     }
 
-                    if ((auth()->user()->can('purchase_order.view_all') || auth()->user()->can('purchase_order.view_own')) && ! empty($row->document)) {
+                    if ($canViewPurchaseOrder && ! empty($row->document)) {
                         $document_name = ! empty(explode('_', $row->document, 2)[1]) ? explode('_', $row->document, 2)[1] : $row->document;
                         $html .= '<li><a href="'.url('uploads/documents/'.$row->document).'" download="'.$document_name.'"><i class="fas fa-download" aria-hidden="true"></i>'.__('purchase.download_document').'</a></li>';
                         if (isFileImage($document_name)) {
@@ -562,14 +596,11 @@ class PurchaseOrderController extends Controller
      */
     public function show($id)
     {
-        if (! auth()->user()->can('purchase_order.view_all') && ! auth()->user()->can('purchase_order.view_own')) {
-            abort(403, 'Unauthorized action.');
-        }
-
         $business_id = request()->session()->get('user.business_id');
         $taxes = TaxRate::where('business_id', $business_id)
                             ->pluck('name', 'id');
         $query = Transaction::where('business_id', $business_id)
+                                ->where('type', 'purchase_order')
                                 ->where('id', $id)
                                 ->with(
                                     'contact',
@@ -582,11 +613,36 @@ class PurchaseOrderController extends Controller
                                     'location',
                                     'tax'
                                 );
-        if (! auth()->user()->can('purchase_order.view_all') && auth()->user()->can('purchase_order.view_own')) {
-            $query->where('transactions.created_by', request()->session()->get('user.id'));
+        $purchase = $query->firstOrFail();
+
+        $canViewPurchaseOrder = auth()->user()->can('purchase_order.view_all')
+            || (auth()->user()->can('purchase_order.view_own')
+                && (int) $purchase->created_by === (int) request()->session()->get('user.id'));
+
+        if (! $canViewPurchaseOrder) {
+            $salesOrderLineIds = $purchase->purchase_lines->pluck('sales_order_line_id')->filter()->unique()->values();
+            if ($salesOrderLineIds->isNotEmpty()) {
+                $linkedSalesOrders = Transaction::where('business_id', $business_id)
+                    ->where('type', 'sales_order')
+                    ->whereHas('sell_lines', function ($salesLines) use ($salesOrderLineIds) {
+                        $salesLines->whereIn('transaction_sell_lines.id', $salesOrderLineIds->all());
+                    });
+
+                $canViewViaSalesOrder = false;
+                if (auth()->user()->can('so.view_all')) {
+                    $canViewViaSalesOrder = (clone $linkedSalesOrders)->exists();
+                } elseif (auth()->user()->can('so.view_own')) {
+                    $canViewViaSalesOrder = (clone $linkedSalesOrders)
+                        ->where('created_by', request()->session()->get('user.id'))->exists();
+                }
+                $canViewOwnCreatedPurchaseOrder = auth()->user()->can('so.create')
+                    && (int) $purchase->created_by === (int) request()->session()->get('user.id')
+                    && (clone $linkedSalesOrders)->exists();
+                $canViewPurchaseOrder = $canViewViaSalesOrder || $canViewOwnCreatedPurchaseOrder;
+            }
         }
 
-        $purchase = $query->firstOrFail();
+        abort_unless($canViewPurchaseOrder, 403, 'You do not have access to this Purchase Order.');
 
         foreach ($purchase->purchase_lines as $key => $value) {
             if (! empty($value->sub_unit_id)) {
@@ -911,34 +967,70 @@ class PurchaseOrderController extends Controller
         return $purchase_orders;
     }
 
+    protected function addLinkedSalesOrderExists($builder, $method, $ownSalesOrdersOnly, $businessId, $userId)
+    {
+        $builder->{$method}(function ($linked) use ($ownSalesOrdersOnly, $businessId, $userId) {
+            $linked->select(DB::raw(1))
+                ->from('purchase_lines as linked_purchase_lines')
+                ->join('transaction_sell_lines as linked_sales_order_lines', 'linked_sales_order_lines.id', '=', 'linked_purchase_lines.sales_order_line_id')
+                ->join('transactions as linked_sales_orders', 'linked_sales_orders.id', '=', 'linked_sales_order_lines.transaction_id')
+                ->whereColumn('linked_purchase_lines.transaction_id', 'transactions.id')
+                ->where('linked_sales_orders.business_id', $businessId)
+                ->where('linked_sales_orders.type', 'sales_order');
+            if ($ownSalesOrdersOnly) {
+                $linked->where('linked_sales_orders.created_by', $userId);
+            }
+        });
+    }
+
     /**
      * download pdf for given purchase order
      */
     public function downloadPdf($id)
     {
-        if (! ((auth()->user()->can('purchase_order.view_all') || auth()->user()->can('purchase_order.view_own')))) {
-            abort(403, 'Unauthorized action.');
-        }
-
         $business_id = request()->session()->get('user.business_id');
+
+        $purchase = Transaction::where('business_id', $business_id)
+            ->where('type', 'purchase_order')
+            ->where('id', $id)
+            ->with(
+                'contact',
+                'purchase_lines',
+                'purchase_lines.product',
+                'purchase_lines.product.brand',
+                'purchase_lines.product.category',
+                'purchase_lines.variations',
+                'purchase_lines.variations.product_variation',
+                'location',
+                'payment_lines'
+            )
+            ->firstOrFail();
+
+        $canViewPurchaseOrder = auth()->user()->can('purchase_order.view_all')
+            || (auth()->user()->can('purchase_order.view_own')
+                && (int) $purchase->created_by === (int) request()->session()->get('user.id'));
+        if (! $canViewPurchaseOrder) {
+            $salesOrderLineIds = $purchase->purchase_lines->pluck('sales_order_line_id')->filter()->unique()->values();
+            if ($salesOrderLineIds->isNotEmpty()) {
+                $linkedSalesOrders = Transaction::where('business_id', $business_id)
+                    ->where('type', 'sales_order')
+                    ->whereHas('sell_lines', function ($salesLines) use ($salesOrderLineIds) {
+                        $salesLines->whereIn('transaction_sell_lines.id', $salesOrderLineIds->all());
+                    });
+                $canViewViaSalesOrder = auth()->user()->can('so.view_all')
+                    ? (clone $linkedSalesOrders)->exists()
+                    : (auth()->user()->can('so.view_own') && (clone $linkedSalesOrders)
+                        ->where('created_by', request()->session()->get('user.id'))->exists());
+                $canViewOwnCreatedPurchaseOrder = auth()->user()->can('so.create')
+                    && (int) $purchase->created_by === (int) request()->session()->get('user.id')
+                    && (clone $linkedSalesOrders)->exists();
+                $canViewPurchaseOrder = $canViewViaSalesOrder || $canViewOwnCreatedPurchaseOrder;
+            }
+        }
+        abort_unless($canViewPurchaseOrder, 403, 'You do not have access to this Purchase Order.');
 
         $taxes = TaxRate::where('business_id', $business_id)
                                 ->get();
-
-        $purchase = Transaction::where('business_id', $business_id)
-                    ->where('id', $id)
-                    ->with(
-                        'contact',
-                        'purchase_lines',
-                        'purchase_lines.product',
-                        'purchase_lines.product.brand',
-                        'purchase_lines.product.category',
-                        'purchase_lines.variations',
-                        'purchase_lines.variations.product_variation',
-                        'location',
-                        'payment_lines'
-                    )
-                    ->first();
 
         $location_details = BusinessLocation::find($purchase->location_id);
         $invoice_layout = $this->businessUtil->invoiceLayout($business_id, $location_details->invoice_layout_id);
