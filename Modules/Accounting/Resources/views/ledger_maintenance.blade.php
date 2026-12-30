@@ -8,8 +8,30 @@
     <h1>Ledger Maintenance and Bulk Mapping</h1>
 </section>
 <section class="content">
-    @if(session('status'))<div class="alert alert-success">{{ session('status.msg') }}</div>@endif
+    @if(session('status'))<div class="alert {{ session('status.success') ? 'alert-success' : 'alert-danger' }}">{{ session('status.msg') }}</div>@endif
     @if($errors->any())<div class="alert alert-danger">{{ $errors->first() }}</div>@endif
+    <div class="box box-info">
+        <div class="box-header with-border"><h3 class="box-title">GL Prefix Series Capacity</h3></div>
+        <div class="box-body table-responsive">
+            <table class="table table-bordered table-striped table-condensed">
+                <thead><tr><th>Head</th><th>Control</th><th>Subledger type</th><th>Prefix range</th><th>Used</th><th>Remaining</th><th>Next code</th><th>Status</th></tr></thead>
+                <tbody>
+                @foreach(($ledgerSeries ?? []) as $series)
+                    <tr class="{{ $series['full'] ? 'danger' : ($series['warning'] ? 'warning' : '') }}">
+                        <td>{{ ucfirst(str_replace('_', ' ', $series['head'])) }}</td>
+                        <td>{{ $series['control_code'] }} — {{ $series['control_name'] }}</td>
+                        <td>{{ $series['subledger_type'] }}</td>
+                        <td>{{ $series['range_start'] }}–{{ $series['range_end'] }}</td>
+                        <td>{{ $series['used'] }}/{{ $series['capacity'] }}</td>
+                        <td>{{ $series['remaining'] }}</td>
+                        <td>{{ $series['next_code'] ?? 'none' }}</td>
+                        <td>@if($series['full']) Full @elseif($series['warning']) Near capacity @else Available @endif</td>
+                    </tr>
+                @endforeach
+                </tbody>
+            </table>
+        </div>
+    </div>
     <div class="box box-primary">
         <div class="box-header with-border"><h3 class="box-title">Scan and Create Missing Ledgers</h3></div>
         <div class="box-body">
@@ -28,16 +50,21 @@
                 @if(!empty($ledgerResult['created']))
                     <div class="alert alert-success">Created {{ count($ledgerResult['created']) }} ledgers.</div>
                 @endif
+                @if(!empty($ledgerResult['capacity_issues']))
+                    <div class="alert alert-danger">{{ $ledgerResult['capacity_issues'][0]['reason'] }}</div>
+                @endif
                 @if(count($ledgerResult['missing']))
                     <table class="table table-bordered table-striped"><thead><tr><th>Type</th><th>Name</th><th>Source</th><th>Reference</th></tr></thead><tbody>
                     @foreach($ledgerResult['missing'] as $row)
                         <tr><td>{{ ucfirst($row['kind']) }}</td><td>{{ $row['name'] }}</td><td>{{ $row['source_id'] }}</td><td>{{ $row['reference'] }}</td></tr>
                     @endforeach
                     </tbody></table>
-                    <form method="POST" action="{{ route('accounting.ledger-maintenance.create') }}" onsubmit="return confirm('Create the previewed missing ledgers?')">
-                        @csrf<input type="hidden" name="from" value="{{ $from }}"><input type="hidden" name="to" value="{{ $to }}">
-                        <button class="btn btn-success">Create all missing ledgers</button>
-                    </form>
+                    @if(empty($ledgerResult['capacity_issues']))
+                        <form method="POST" action="{{ route('accounting.ledger-maintenance.create') }}" onsubmit="return confirm('Create the previewed missing ledgers?')">
+                            @csrf<input type="hidden" name="from" value="{{ $from }}"><input type="hidden" name="to" value="{{ $to }}">
+                            <button class="btn btn-success">Create all missing ledgers</button>
+                        </form>
+                    @endif
                 @endif
                 @if(count($ledgerResult['problems']))
                     <h4>Problems</h4><table class="table table-bordered"><thead><tr><th>Reference</th><th>Amount</th><th>Reason</th></tr></thead><tbody>

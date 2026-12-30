@@ -16,9 +16,11 @@
 <section class="content">
     @foreach(($ledger_warnings ?? []) as $warning)
         <div class="alert alert-warning">
-            Posting code series for <strong>{{ $warning['ledger'] }}</strong> is nearly exhausted.
-            Next code: <strong>{{ $warning['next_code'] ?? 'none available' }}</strong>;
-            remaining: {{ $warning['remaining'] }}. Contact an administrator before creating more ledgers.
+            @if($warning['full'])
+                GL prefix series for <strong>{{ $warning['control_name'] }}</strong> is full: {{ $warning['used'] }}/{{ $warning['capacity'] }} codes used. No more subledgers can be created under this control.
+            @else
+                GL prefix series for <strong>{{ $warning['control_name'] }}</strong> has reached {{ $warning['used'] }}/{{ $warning['capacity'] }} used. Next code: <strong>{{ $warning['next_code'] }}</strong>; remaining: {{ $warning['remaining'] }}.
+            @endif
         </div>
     @endforeach
     <div class="row mb-12">

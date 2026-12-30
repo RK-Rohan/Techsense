@@ -14,59 +14,11 @@ class AccountingUtil extends Util
 {
     public function nextPostingGlCode(AccountingAccount $ledger): ?string
     {
-        if (! preg_match('/^[1-8][0-9]{3}$/', (string) $ledger->gl_code)) {
+        try {
+            return (new AccountingLedgerResolver())->nextCodeForParent($ledger->business_id, $ledger->gl_code);
+        } catch (\DomainException $exception) {
             return null;
         }
-
-        $start = (int) $ledger->gl_code + 1;
-        $seededCodes = [];
-        $postingEnd = null;
-        foreach (config('accounting.accrual_chart')[$ledger->account_primary_type][2] ?? [] as [, , $ledgers]) {
-            foreach ($ledgers as $definition) {
-                [$code, , $children] = $definition;
-                if ((string) $code === $ledger->gl_code) {
-                    $postingEnd = $definition['posting_end'] ?? null;
-                    if ($children) {
-                        $seededCodes = array_keys($children);
-                        $start = min($seededCodes);
-                    }
-                }
-            }
-        }
-
-        // Each control ledger needs room for at least 100 posting accounts.
-        // Keep the series tied to the next GL block so it cannot spill into
-        // another control ledger (or the next account class).
-        $defaultEnd = intdiv($start, 100) * 100 + 99;
-        $end = $postingEnd ?? $defaultEnd;
-        if ($end > 8999) {
-            return null;
-        }
-
-        $accounts = AccountingAccount::where('business_id', $ledger->business_id)
-            ->whereIn('gl_code', array_map('strval', range($start, $end)))
-            ->get(['gl_code', 'parent_account_id', 'is_control_ledger']);
-
-        if ($end > $defaultEnd) {
-            foreach ($accounts->where('is_control_ledger', true) as $otherLedger) {
-                $otherCode = (int) $otherLedger->gl_code;
-                if ($otherCode > $defaultEnd) {
-                    $end = min($end, intdiv($otherCode, 10) * 10 - 1);
-                }
-            }
-        }
-
-        $last = max(array_merge([$start - 1], $seededCodes, $accounts
-            ->where('parent_account_id', $ledger->id)->pluck('gl_code')->map(fn ($code) => (int) $code)->all()));
-        $usedCodes = $accounts->pluck('gl_code')->all();
-
-        for ($code = $last + 1; $code <= $end; $code++) {
-            if (! in_array((string) $code, $usedCodes, true)) {
-                return (string) $code;
-            }
-        }
-
-        return null;
     }
 
     public function balanceFormula($accounting_accounts_alias = 'accounting_accounts',

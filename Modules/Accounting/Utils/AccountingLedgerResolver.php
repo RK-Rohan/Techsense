@@ -5,13 +5,14 @@ namespace Modules\Accounting\Utils;
 use App\Account;
 use App\Contact;
 use App\Models\Investor;
+use Illuminate\Support\Facades\DB;
 use Modules\Accounting\Entities\AccountingAccount;
 
 /** Resolves posting leaves in the business's existing chart without renumbering it. */
 class AccountingLedgerResolver
 {
-    const MAX_SUBLEDGER_SEQUENCE = 999999;
-    const WARN_WHEN_REMAINING = 1000;
+    const MAX_SUBLEDGER_SEQUENCE = 500;
+    const WARN_WHEN_USED = 450;
     public function byCode($businessId, $code)
     {
         $account = AccountingAccount::where('business_id', $businessId)->where('gl_code', (string) $code)->where('status', 'active')->first();
@@ -45,52 +46,52 @@ class AccountingLedgerResolver
         if ($name === '') {
             throw new \DomainException('A name is required to create an accounting subledger.');
         }
-        $account = AccountingAccount::where('business_id', $businessId)
-            ->where('source_type', $sourceType)->where('source_id', $sourceId)->first();
-        if ($account) {
-            if ((int) $account->parent_account_id !== (int) $parent->id) {
-                throw new \DomainException('The existing subledger is under a different control ledger.');
+        return DB::transaction(function () use ($businessId, $parent, $sourceType, $sourceId, $name) {
+            $parent = AccountingAccount::where('business_id', $businessId)->lockForUpdate()->findOrFail($parent->id);
+            $account = AccountingAccount::where('business_id', $businessId)
+                ->where('source_type', $sourceType)->where('source_id', $sourceId)->lockForUpdate()->first();
+            if ($account) {
+                if ((int) $account->parent_account_id !== (int) $parent->id) {
+                    throw new \DomainException('The existing subledger is under a different control ledger.');
+                }
+
+                if ($account->name !== $name) {
+                    $account->name = $name;
+                    $account->save();
+                }
+                return $account;
             }
 
-            if ($account->name !== $name) {
-                $account->name = $name;
-                $account->save();
+            $normalizedName = $this->normalizeName($name);
+            $account = AccountingAccount::where('business_id', $businessId)->where('parent_account_id', $parent->id)
+                ->lockForUpdate()->get()->first(function ($candidate) use ($normalizedName) {
+                    return $this->normalizeName($candidate->name) === $normalizedName;
+                });
+            if ($account) {
+                if (empty($account->source_type)) {
+                    $account->source_type = $sourceType;
+                    $account->source_id = $sourceId;
+                    $account->save();
+                }
+                return $account;
             }
+
+            $account = new AccountingAccount();
+            $account->business_id = $businessId;
+            $account->name = $name;
+            $account->gl_code = $this->nextUnusedCode($businessId, $parent->gl_code);
+            $account->account_primary_type = $parent->account_primary_type;
+            $account->account_sub_type_id = $parent->account_sub_type_id;
+            $account->detail_type_id = $parent->detail_type_id;
+            $account->parent_account_id = $parent->id;
+            $account->source_type = $sourceType;
+            $account->source_id = $sourceId;
+            $account->status = 'active';
+            $account->is_control_ledger = false;
+            $account->created_by = auth()->id() ?: 1;
+            $account->save();
             return $account;
-        }
-
-        $normalizedName = $this->normalizeName($name);
-        $account = AccountingAccount::where('business_id', $businessId)->where('parent_account_id', $parent->id)
-            ->get()->first(function ($candidate) use ($normalizedName) {
-                return $this->normalizeName($candidate->name) === $normalizedName;
-            });
-
-        if ($account) {
-            if (empty($account->source_type)) {
-                $account->source_type = $sourceType;
-                $account->source_id = $sourceId;
-                $account->save();
-            }
-
-            return $account;
-        }
-
-        $account = new AccountingAccount();
-        $account->business_id = $businessId;
-        $account->name = $name;
-        $account->gl_code = $this->nextUnusedCode($businessId, $parent->gl_code);
-        $account->account_primary_type = $parent->account_primary_type;
-        $account->account_sub_type_id = $parent->account_sub_type_id;
-        $account->detail_type_id = $parent->detail_type_id;
-        $account->parent_account_id = $parent->id;
-        $account->source_type = $sourceType;
-        $account->source_id = $sourceId;
-        $account->status = 'active';
-        $account->is_control_ledger = false;
-        $account->created_by = auth()->id() ?: 1;
-        $account->save();
-
-        return $account;
+        }, 3);
     }
 
     public function customer($businessId, $contactId)
@@ -133,15 +134,7 @@ class AccountingLedgerResolver
 
     public function customerCompanyName(Contact $contact)
     {
-        $companyName = trim((string) $contact->supplier_business_name) ?: trim((string) $contact->name);
-        if ($this->isMarico($companyName)) {
-            $city = $this->maricoCity($contact);
-            if ($city) {
-                return 'Marico Bangladesh Ltd. '.$city;
-            }
-        }
-
-        return $companyName;
+        return trim((string) $contact->supplier_business_name) ?: trim((string) $contact->name);
     }
 
     public function supplierCompanyName(Contact $contact)
@@ -171,33 +164,33 @@ class AccountingLedgerResolver
         if ($companyName === '') {
             throw new \DomainException('A customer company name is required for the receivable subledger.');
         }
-        $parent = $this->control($businessId, '1100', 'receivable', 'asset');
-        $normalizedName = $this->normalizeName($companyName);
-        $existing = AccountingAccount::where('business_id', $businessId)->where('parent_account_id', $parent->id)
-            ->get()->first(function ($candidate) use ($normalizedName) {
-                return $this->normalizeName($candidate->name) === $normalizedName;
-            });
-        if ($existing) {
-            return $existing;
-        }
+        return DB::transaction(function () use ($businessId, $companyName) {
+            $parent = AccountingAccount::where('business_id', $businessId)->where('gl_code', '1100')->lockForUpdate()->firstOrFail();
+            $normalizedName = $this->normalizeName($companyName);
+            $existing = AccountingAccount::where('business_id', $businessId)->where('parent_account_id', $parent->id)
+                ->lockForUpdate()->get()->first(function ($candidate) use ($normalizedName) {
+                    return $this->normalizeName($candidate->name) === $normalizedName;
+                });
+            if ($existing) return $existing;
 
-        $account = new AccountingAccount();
-        $account->business_id = $businessId;
-        $account->name = $companyName;
-        $account->gl_code = $this->nextUnusedCode($businessId, $parent->gl_code);
-        $account->account_primary_type = $parent->account_primary_type;
-        $account->account_sub_type_id = $parent->account_sub_type_id;
-        $account->detail_type_id = $parent->detail_type_id;
-        $account->parent_account_id = $parent->id;
-        $account->source_type = 'customer_company';
-        $account->source_id = 0;
-        $account->status = 'active';
-        $account->is_control_ledger = false;
-        $account->created_by = auth()->id() ?: 1;
-        $account->save();
-        $account->source_id = $account->id;
-        $account->save();
-        return $account;
+            $account = new AccountingAccount();
+            $account->business_id = $businessId;
+            $account->name = $companyName;
+            $account->gl_code = $this->nextUnusedCode($businessId, $parent->gl_code);
+            $account->account_primary_type = $parent->account_primary_type;
+            $account->account_sub_type_id = $parent->account_sub_type_id;
+            $account->detail_type_id = $parent->detail_type_id;
+            $account->parent_account_id = $parent->id;
+            $account->source_type = 'customer_company';
+            $account->source_id = 0;
+            $account->status = 'active';
+            $account->is_control_ledger = false;
+            $account->created_by = auth()->id() ?: 1;
+            $account->save();
+            $account->source_id = $account->id;
+            $account->save();
+            return $account;
+        }, 3);
     }
 
     public function supplier($businessId, $contactId)
@@ -273,10 +266,10 @@ class AccountingLedgerResolver
         [$prefix, $minimumWidth] = $this->seriesForParent($parentCode);
         $used = [];
         AccountingAccount::where('business_id', $businessId)->where('gl_code', 'like', $prefix.'%')
-            ->pluck('gl_code')->each(function ($code) use ($prefix, &$used) {
-                $suffix = substr((string) $code, strlen($prefix));
-                if ($suffix !== '' && ctype_digit($suffix)) {
-                    $used[(int) $suffix] = true;
+            ->pluck('gl_code')->each(function ($code) use ($prefix, $minimumWidth, &$used) {
+                if (preg_match('/^'.preg_quote($prefix, '/').'([0-9]{'.$minimumWidth.'})$/', (string) $code, $matches)) {
+                    $sequence = (int) $matches[1];
+                    if ($sequence >= 1 && $sequence <= self::MAX_SUBLEDGER_SEQUENCE) $used[$sequence] = true;
                 }
             });
         for ($i = 1; $i <= self::MAX_SUBLEDGER_SEQUENCE; $i++) {
@@ -286,43 +279,118 @@ class AccountingLedgerResolver
             }
         }
 
-        throw new \DomainException('No unused GL code is available under '.$parentCode.'.');
+        throw new \DomainException('GL series for control '.$parentCode.' is full (500 of 500 codes used). No new subledger can be created.');
+    }
+
+    public function nextCodeForParent($businessId, $parentCode)
+    {
+        return $this->nextUnusedCode($businessId, $parentCode);
+    }
+
+    public function validateCodeForParent($businessId, $parentCode, $code, $exceptAccountId = null)
+    {
+        [$prefix, $width] = $this->seriesForParent($parentCode);
+        if (! preg_match('/^'.preg_quote($prefix, '/').'([0-9]{'.$width.'})$/', (string) $code, $matches)
+            || (int) $matches[1] < 1 || (int) $matches[1] > self::MAX_SUBLEDGER_SEQUENCE) {
+            throw new \DomainException('GL code must be in the assigned 500-code prefix series '.$this->rangeForParent($parentCode).'.');
+        }
+
+        $duplicate = AccountingAccount::where('business_id', $businessId)->where('gl_code', (string) $code)
+            ->when($exceptAccountId, function ($query) use ($exceptAccountId) { $query->where('id', '!=', $exceptAccountId); })->exists();
+        if ($duplicate) throw new \DomainException('GL code '.$code.' is already assigned to another account.');
+        return true;
+    }
+
+    public function seriesSchedule($businessId)
+    {
+        $schedule = [];
+        $definitions = $this->seriesDefinitions();
+        foreach (AccountingAccount::where('business_id', $businessId)->where('is_control_ledger', true)->get(['gl_code', 'name']) as $control) {
+            $controlCode = (string) $control->gl_code;
+            if (! isset($definitions[$controlCode])) $definitions[$controlCode] = [$controlCode, 3, $control->name.' subledgers'];
+        }
+        foreach ($definitions as $parentCode => $definition) {
+            $parent = AccountingAccount::where('business_id', $businessId)->where('gl_code', (string) $parentCode)->first();
+            if (! $parent) continue;
+            [$prefix, $width, $label] = $definition;
+            $start = $prefix.str_pad('1', $width, '0', STR_PAD_LEFT);
+            $end = $prefix.str_pad((string) self::MAX_SUBLEDGER_SEQUENCE, $width, '0', STR_PAD_LEFT);
+            $allCodes = AccountingAccount::where('business_id', $businessId)->where('gl_code', 'like', $prefix.'%')->pluck('gl_code');
+            $occupied = [];
+            foreach ($allCodes as $code) {
+                if (preg_match('/^'.preg_quote($prefix, '/').'([0-9]{'.$width.'})$/', (string) $code, $matches)) {
+                    $sequence = (int) $matches[1];
+                    if ($sequence >= 1 && $sequence <= self::MAX_SUBLEDGER_SEQUENCE) $occupied[$sequence] = true;
+                }
+            }
+            $next = null;
+            for ($i = 1; $i <= self::MAX_SUBLEDGER_SEQUENCE; $i++) {
+                if (! isset($occupied[$i])) { $next = $prefix.str_pad((string) $i, $width, '0', STR_PAD_LEFT); break; }
+            }
+            $used = count($occupied);
+            $schedule[] = [
+                'head' => $parent->account_primary_type, 'control_code' => (string) $parentCode,
+                'control_name' => $parent->name, 'subledger_type' => $label, 'prefix' => $prefix,
+                'range_start' => $start, 'range_end' => $end, 'capacity' => self::MAX_SUBLEDGER_SEQUENCE,
+                'used' => $used, 'remaining' => self::MAX_SUBLEDGER_SEQUENCE - $used,
+                'next_code' => $next, 'warning' => $used >= self::WARN_WHEN_USED,
+                'full' => $used >= self::MAX_SUBLEDGER_SEQUENCE,
+            ];
+        }
+        return $schedule;
     }
 
     public function seriesWarnings($businessId)
     {
-        $warnings = [];
-        foreach (['2000', '1100', '1400', '2113', '2500', '2450', '1500', '1600'] as $parentCode) {
-            $parent = AccountingAccount::where('business_id', $businessId)->where('gl_code', $parentCode)->first();
-            if (! $parent) {
-                continue;
-            }
-            try {
-                $nextCode = $this->nextUnusedCode($businessId, $parentCode);
-                [$prefix] = $this->seriesForParent($parentCode);
-                $nextSequence = (int) substr($nextCode, strlen($prefix));
-                $remaining = self::MAX_SUBLEDGER_SEQUENCE - $nextSequence + 1;
-                if ($remaining <= self::WARN_WHEN_REMAINING) {
-                    $warnings[] = ['ledger' => $parent->name, 'next_code' => $nextCode, 'remaining' => max(0, $remaining)];
-                }
-            } catch (\DomainException $exception) {
-                $warnings[] = ['ledger' => $parent->name, 'next_code' => null, 'remaining' => 0];
-            }
-        }
-
-        return $warnings;
+        return array_values(array_filter($this->seriesSchedule($businessId), function ($series) {
+            return $series['warning'] || $series['full'];
+        }));
     }
 
     protected function seriesForParent($parentCode)
     {
         $parentCode = preg_replace('/\D/', '', (string) $parentCode);
-        $definitions = [
-            '2000' => ['21', 4], '1100' => ['11', 4], '1400' => ['14', 4],
-            '2113' => ['2113', 3], '2500' => ['25', 4], '2450' => ['2450', 3],
-            '1500' => ['15', 4], '1600' => ['16', 4],
-        ];
+        $definition = $this->seriesDefinitions()[$parentCode] ?? null;
+        if ($definition) return [$definition[0], $definition[1]];
+        if ($parentCode === '') throw new \DomainException('A numeric parent control code is required for subledger allocation.');
+        return [$parentCode, 3];
+    }
 
-        return $definitions[$parentCode] ?? [$parentCode, 4];
+    protected function rangeForParent($parentCode)
+    {
+        [$prefix, $width] = $this->seriesForParent($parentCode);
+        return $prefix.str_pad('1', $width, '0', STR_PAD_LEFT).'-'.$prefix.str_pad((string) self::MAX_SUBLEDGER_SEQUENCE, $width, '0', STR_PAD_LEFT);
+    }
+
+    protected function seriesDefinitions()
+    {
+        return [
+            '1000' => ['10', 4, 'Cash and bank subledgers'],
+            '1100' => ['11', 4, 'Customer receivable'],
+            '1400' => ['14', 4, 'Supplier advances'],
+            '1500' => ['15', 4, 'Fixed assets'],
+            '1600' => ['16', 4, 'Intangible assets'],
+            '1700' => ['17', 4, 'Investments'],
+            '2000' => ['21', 4, 'Supplier payables'],
+            '2113' => ['2113', 3, 'Shipping and carriage payable'],
+            '2400' => ['24', 4, 'Other payables'],
+            '2450' => ['245', 3, 'Expense payables'],
+            '2500' => ['25', 4, 'Investor loans'],
+            '2600' => ['26', 4, 'Accrued liabilities'],
+            '2700' => ['27', 4, 'Customer advances'],
+            '2800' => ['28', 4, 'Tax and short-term debt'],
+            '2900' => ['29', 4, 'Long-term loans'],
+            '3000' => ['30', 4, 'Contributed capital'],
+            '3100' => ['31', 4, 'Retained earnings'],
+            '3300' => ['33', 4, 'Reserves'],
+            '4000' => ['40', 4, 'Sales and revenue'],
+            '5110' => ['51', 4, 'Cost of goods sold'],
+            '6110' => ['61', 4, 'Selling expenses'],
+            '6210' => ['62', 4, 'Administrative expenses'],
+            '7110' => ['71', 4, 'Financial income'],
+            '7210' => ['72', 4, 'Disposal and foreign exchange gains'],
+            '8110' => ['81', 4, 'Finance costs'],
+        ];
     }
 
     protected function normalizeName($name)
@@ -334,23 +402,4 @@ class AccountingLedgerResolver
         return preg_replace('/[^\pL\pN]+/u', '', $name);
     }
 
-    protected function isMarico($name)
-    {
-        return strpos($this->normalizeName($name), 'maricobangladesh') === 0;
-    }
-
-    protected function maricoCity(Contact $contact)
-    {
-        $address = mb_strtolower(implode(' ', array_filter([
-            $contact->city, $contact->state, $contact->address_line_1, $contact->address_line_2, $contact->shipping_address,
-        ])));
-        if (preg_match('/chattogram|chittagong|mirsharai|mirsarai/', $address)) {
-            return 'Chattogram';
-        }
-        if (preg_match('/dhaka|gazipur|mouchak|kaliakair|shafipur/', $address)) {
-            return 'Dhaka';
-        }
-
-        return null;
-    }
 }

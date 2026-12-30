@@ -448,7 +448,7 @@ class OperationalPostingService
             try {
                 return $this->ledgers->byCode($businessId, $code);
             } catch (\DomainException $exception) {
-                return $this->ledgers->subledger($businessId, $this->ledgers->control($businessId, '2000', 'payable', 'liability'), 'expense_payable', abs(crc32($label)), $label);
+                return $this->ledgers->subledger($businessId, $this->ledgers->control($businessId, '2450', 'expense', 'liability'), 'expense_payable', abs(crc32($label)), $label);
             }
         }
 

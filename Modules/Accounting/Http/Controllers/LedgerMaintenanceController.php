@@ -27,6 +27,7 @@ class LedgerMaintenanceController extends Controller
             'ledgerResult' => null,
             'mappingResult' => null,
             'ledgerAccounts' => $this->ledgerAccounts(),
+            'ledgerSeries' => $this->ledgerSeries(),
         ]);
     }
 
@@ -35,7 +36,7 @@ class LedgerMaintenanceController extends Controller
         $this->authorizeAccess();
         [$from, $to] = $this->dateRange($request);
         $result = $this->scanLedgers($from, $to);
-        return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => $result, 'mappingResult' => null, 'ledgerAccounts' => $this->ledgerAccounts()]);
+        return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => $result, 'mappingResult' => null, 'ledgerAccounts' => $this->ledgerAccounts(), 'ledgerSeries' => $this->ledgerSeries()]);
     }
 
     public function createLedgers(Request $request)
@@ -43,25 +44,35 @@ class LedgerMaintenanceController extends Controller
         $this->authorizeAccess();
         [$from, $to] = $this->dateRange($request);
         $scan = $this->scanLedgers($from, $to);
+        if (! empty($scan['capacity_issues'])) {
+            $scan['problems'] = array_merge($scan['problems'], $scan['capacity_issues']);
+            return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => $scan, 'mappingResult' => null, 'ledgerAccounts' => $this->ledgerAccounts(), 'ledgerSeries' => $this->ledgerSeries()]);
+        }
         $resolver = new AccountingLedgerResolver();
         $created = [];
-        DB::transaction(function () use ($scan, $resolver, &$created) {
-            foreach ($scan['missing'] as $row) {
-                if ($row['kind'] === 'customer') {
-                    $account = $resolver->customerName($this->businessId(), $row['name']);
-                } elseif ($row['kind'] === 'supplier') {
-                    $account = $resolver->supplier($this->businessId(), $row['source_id']);
-                } elseif ($row['kind'] === 'shipping') {
-                    $account = $resolver->carrier($this->businessId(), $row['source_id']);
-                } else {
-                    $account = $resolver->investor($this->businessId(), $row['source_id']);
+        try {
+            DB::transaction(function () use ($scan, $resolver, &$created) {
+                foreach ($scan['missing'] as $row) {
+                    if ($row['kind'] === 'customer') {
+                        $account = $resolver->customerName($this->businessId(), $row['name']);
+                    } elseif ($row['kind'] === 'supplier') {
+                        $account = $resolver->supplier($this->businessId(), $row['source_id']);
+                    } elseif ($row['kind'] === 'shipping') {
+                        $account = $resolver->carrier($this->businessId(), $row['source_id']);
+                    } else {
+                        $account = $resolver->investor($this->businessId(), $row['source_id']);
+                    }
+                    $created[] = ['kind' => $row['kind'], 'name' => $account->name, 'code' => $account->gl_code];
                 }
-                $created[] = ['kind' => $row['kind'], 'name' => $account->name, 'code' => $account->gl_code];
-            }
-        });
+            });
+        } catch (\DomainException $exception) {
+            $scan['capacity_issues'][] = ['reference' => null, 'reason' => $exception->getMessage()];
+            $scan['problems'][] = ['reference' => null, 'reason' => $exception->getMessage()];
+            return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => $scan, 'mappingResult' => null, 'ledgerAccounts' => $this->ledgerAccounts(), 'ledgerSeries' => $this->ledgerSeries()]);
+        }
         $result = $this->scanLedgers($from, $to);
         $result['created'] = $created;
-        return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => $result, 'mappingResult' => null, 'ledgerAccounts' => $this->ledgerAccounts()]);
+        return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => $result, 'mappingResult' => null, 'ledgerAccounts' => $this->ledgerAccounts(), 'ledgerSeries' => $this->ledgerSeries()]);
     }
 
     public function previewMappings(Request $request)
@@ -70,7 +81,7 @@ class LedgerMaintenanceController extends Controller
         [$from, $to] = $this->dateRange($request);
         $type = $request->validate(['type' => 'required|in:sell,purchase,expense,sell_payment,purchase_payment,shipping_payment,investment'])['type'];
         $result = $this->scanMappings($type, $from, $to);
-        return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => null, 'mappingResult' => $result, 'ledgerAccounts' => $this->ledgerAccounts()]);
+        return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => null, 'mappingResult' => $result, 'ledgerAccounts' => $this->ledgerAccounts(), 'ledgerSeries' => $this->ledgerSeries()]);
     }
 
     public function runMappings(Request $request)
@@ -101,7 +112,7 @@ class LedgerMaintenanceController extends Controller
         $result = $this->scanMappings($type, $from, $to);
         $result['mapped_now'] = $mapped;
         $result['problems'] = $problems;
-        return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => null, 'mappingResult' => $result, 'ledgerAccounts' => $this->ledgerAccounts()]);
+        return view('accounting::ledger_maintenance', ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'ledgerResult' => null, 'mappingResult' => $result, 'ledgerAccounts' => $this->ledgerAccounts(), 'ledgerSeries' => $this->ledgerSeries()]);
     }
 
     public function mergeLedgers(Request $request)
@@ -214,7 +225,21 @@ class LedgerMaintenanceController extends Controller
             $add('investor', $investor->name, '2500', $investor->id, 'Investment transaction '.$entry->id);
         }
 
-        return ['missing' => array_values($missing), 'problems' => $problems, 'created' => []];
+        $capacityIssues = [];
+        $parentByKind = ['customer' => '1100', 'supplier' => '2000', 'shipping' => '2113', 'investor' => '2500'];
+        $seriesByParent = collect($this->ledgerSeries())->keyBy('control_code');
+        foreach (collect($missing)->groupBy(function ($row) use ($parentByKind) { return $parentByKind[$row['kind']] ?? ''; }) as $parentCode => $rows) {
+            if (! $parentCode || ! $seriesByParent->has((string) $parentCode)) continue;
+            $series = $seriesByParent->get((string) $parentCode);
+            if ($rows->count() > $series['remaining']) {
+                $capacityIssues[] = [
+                    'reference' => null,
+                    'reason' => 'GL series for '.$series['control_name'].' has '.$series['remaining'].' codes remaining but '.$rows->count().' missing ledgers are queued. Bulk creation is blocked to avoid a partial or cross-prefix allocation.',
+                ];
+            }
+        }
+
+        return ['missing' => array_values($missing), 'problems' => $problems, 'capacity_issues' => $capacityIssues, 'created' => []];
     }
 
     protected function scanMappings($type, Carbon $from, Carbon $to)
@@ -322,6 +347,11 @@ class LedgerMaintenanceController extends Controller
     protected function businessId()
     {
         return request()->session()->get('user.business_id');
+    }
+
+    protected function ledgerSeries()
+    {
+        return (new AccountingLedgerResolver())->seriesSchedule($this->businessId());
     }
 
     protected function ledgerAccounts()

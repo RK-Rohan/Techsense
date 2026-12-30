@@ -46,7 +46,9 @@ class CoaController extends Controller
         }
 
         $account_types = AccountingAccountType::accounting_primary_type($business_id);
-        $ledger_warnings = (new \Modules\Accounting\Utils\AccountingLedgerResolver())->seriesWarnings($business_id);
+        $ledgerResolver = new \Modules\Accounting\Utils\AccountingLedgerResolver();
+        $ledger_warnings = $ledgerResolver->seriesWarnings($business_id);
+        $ledger_series = $ledgerResolver->seriesSchedule($business_id);
 
         $has_accrual_chart = AccountingAccountType::where('business_id', $business_id)->whereNotNull('chart_code')->exists();
 
@@ -112,7 +114,7 @@ class CoaController extends Controller
             }
         }
 
-        return view('accounting::chart_of_accounts.index')->with(compact('account_types', 'has_accrual_chart', 'ledger_warnings'));
+        return view('accounting::chart_of_accounts.index')->with(compact('account_types', 'has_accrual_chart', 'ledger_warnings', 'ledger_series'));
     }
 
     public function importAccrualChart()
@@ -1360,18 +1362,32 @@ class CoaController extends Controller
                     ]);
                 }
 
-                $input['gl_code'] = $this->accountingUtil->nextPostingGlCode($parent);
-                if ($input['gl_code'] === null) {
+                try {
+                    $input['gl_code'] = (new \Modules\Accounting\Utils\AccountingLedgerResolver())->nextCodeForParent($business_id, $parent->gl_code);
+                } catch (\DomainException $exception) {
                     DB::rollBack();
 
                     return redirect()->back()->with('status', [
                         'success' => false,
-                        'msg' => __('accounting::lang.posting_gl_code_unavailable'),
+                        'msg' => $exception->getMessage(),
                     ]);
                 }
 
                 $input['account_primary_type'] = $parent->account_primary_type;
                 $input['detail_type_id'] = $parent->detail_type_id;
+            } elseif (! empty($input['parent_account_id'])) {
+                $parent = AccountingAccount::where('business_id', $business_id)->find($input['parent_account_id']);
+                if ($parent && ($parent->is_control_ledger || (string) $parent->gl_code === '2113')) {
+                    $resolver = new \Modules\Accounting\Utils\AccountingLedgerResolver();
+                    try {
+                        $input['gl_code'] = $resolver->nextCodeForParent($business_id, $parent->gl_code);
+                    } catch (\DomainException $exception) {
+                        DB::rollBack();
+                        return redirect()->back()->withInput()->with('status', ['success' => false, 'msg' => $exception->getMessage()]);
+                    }
+                    $input['account_primary_type'] = $parent->account_primary_type;
+                    $input['detail_type_id'] = $parent->detail_type_id;
+                }
             }
 
             $account = AccountingAccount::create($input);
@@ -1394,6 +1410,9 @@ class CoaController extends Controller
             }
 
             DB::commit();
+        } catch (\DomainException $e) {
+            DB::rollBack();
+            return redirect()->back()->withInput()->with('status', ['success' => false, 'msg' => $e->getMessage()]);
         } catch (\Exception $e) {
             DB::rollBack();
 
@@ -1480,13 +1499,25 @@ class CoaController extends Controller
             && $input['parent_account_id'] !== 'null' ? $input['parent_account_id'] : null;
 
             $account = AccountingAccount::where('business_id', $business_id)->findOrFail($id);
+            $oldGlCode = (string) $account->gl_code;
             if ($account->has_fixed_chart_position) {
                 // Keep imported accounts in their assigned group and control ledger.
                 $input = array_intersect_key($input, array_flip(['name', 'description', 'gl_code']));
             }
+            if (array_key_exists('gl_code', $input) && (string) $input['gl_code'] !== $oldGlCode && $account->parent_account_id) {
+                $parent = AccountingAccount::where('business_id', $business_id)->find($account->parent_account_id);
+                if ($parent) {
+                    (new \Modules\Accounting\Utils\AccountingLedgerResolver())->validateCodeForParent(
+                        $business_id, $parent->gl_code, $input['gl_code'], $account->id
+                    );
+                }
+            }
             $account->update($input);
 
             DB::commit();
+        } catch (\DomainException $e) {
+            DB::rollBack();
+            return redirect()->back()->withInput()->with('status', ['success' => false, 'msg' => $e->getMessage()]);
         } catch (\Exception $e) {
             DB::rollBack();
 
