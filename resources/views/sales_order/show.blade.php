@@ -14,9 +14,9 @@
                     @php $primaryPurchaseOrder = $purchaseOrders->first(); @endphp
                     <a class="btn btn-default btn-modal" href="#" data-href="{{ action([\App\Http\Controllers\PurchaseOrderController::class, 'show'], [$primaryPurchaseOrder->id]) }}" data-container=".view_modal"><i class="fa fa-eye"></i> Show Purchase Order</a>
                 @else
-                    @can('purchase_order.create')
+                    @if(auth()->user()->can('purchase_order.create') || auth()->user()->can('so.create'))
                         <a class="btn btn-default" href="{{ action([\App\Http\Controllers\PurchaseOrderController::class, 'create']) }}?sales_order_id={{ $order->id }}"><i class="fa fa-plus"></i> Create Purchase Order</a>
-                    @endcan
+                    @endif
                 @endif
             </div>
         </div>
@@ -46,7 +46,7 @@
             <div class="table-responsive">
                 <table class="table table-bordered table-striped">
                     <thead><tr>
-                        <th>Product</th><th>Ordered</th><th>Purchased</th><th>Received / Allocated</th><th>Reserved</th>
+                        <th>SKU</th><th>Product</th><th>Ordered</th><th>Purchased</th><th>Received / Allocated</th><th>Reserved</th>
                         <th>Available to Invoice</th><th>Invoiced</th><th>Delivered</th><th>Pending Receipt</th><th>Pending Invoice</th><th>Pending Delivery</th>
                     </tr></thead>
                     <tbody>
@@ -57,6 +57,7 @@
                             $orderProductLabel = trim($orderProductName.' '.$orderVariationName);
                         @endphp
                         <tr>
+                            <td>{{ $line->variations->sub_sku ?? ($line->product->sku ?? '--') }}</td>
                             <td>{{ $orderProductLabel }}</td>
                             <td>{{ @format_quantity($line->quantity) }}</td>
                             <td>{{ @format_quantity($line->fulfillment['purchased']) }}</td>

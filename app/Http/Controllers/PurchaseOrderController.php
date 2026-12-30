@@ -253,7 +253,8 @@ class PurchaseOrderController extends Controller
      */
     public function create()
     {
-        if (! auth()->user()->can('purchase_order.create')) {
+        $canCreateLinkedPurchaseOrder = request()->filled('sales_order_id') && auth()->user()->can('so.create');
+        if (! auth()->user()->can('purchase_order.create') && ! $canCreateLinkedPurchaseOrder) {
             abort(403, 'Unauthorized action.');
         }
 
@@ -362,7 +363,8 @@ class PurchaseOrderController extends Controller
      */
     public function store(Request $request)
     {
-        if (! auth()->user()->can('purchase_order.create')) {
+        $canCreateLinkedPurchaseOrder = $request->filled('sales_order_id') && auth()->user()->can('so.create');
+        if (! auth()->user()->can('purchase_order.create') && ! $canCreateLinkedPurchaseOrder) {
             abort(403, 'Unauthorized action.');
         }
 
