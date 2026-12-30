@@ -89,6 +89,10 @@ class SalesOrderController extends Controller
         $order = Transaction::where('business_id', $businessId)->where('type', 'sales_order')
             ->with(['contact', 'location', 'tax', 'sell_lines.product.unit', 'sell_lines.variations'])
             ->findOrFail($id);
+        $sourceTransactionId = $order->source_quotation_id ?: $order->source_transaction_id;
+        $sourceTransaction = $sourceTransactionId
+            ? Transaction::where('business_id', $businessId)->find($sourceTransactionId)
+            : null;
         if (!auth()->user()->can('so.view_all') && auth()->user()->can('so.view_own')) {
             abort_unless((int) $order->created_by === (int) auth()->id(), 403);
         }
@@ -133,7 +137,7 @@ class SalesOrderController extends Controller
             return $invoice->payment_lines->where('is_return', 0)->sum('amount') - $invoice->payment_lines->where('is_return', 1)->sum('amount');
         });
         $invoiceDue = max(0, (float) $invoices->sum('final_total') - $invoicePaid);
-        return view('sales_order.show', compact('order', 'lines', 'invoices', 'allocations', 'deliveries', 'candidateReceipts', 'purchaseOrders', 'remainingOrderValue', 'invoicePaid', 'invoiceDue'));
+        return view('sales_order.show', compact('order', 'sourceTransaction', 'lines', 'invoices', 'allocations', 'deliveries', 'candidateReceipts', 'purchaseOrders', 'remainingOrderValue', 'invoicePaid', 'invoiceDue'));
     }
 
     public function partialInvoice($id)
@@ -397,7 +401,7 @@ class SalesOrderController extends Controller
                 $invoice->status = 'final';
                 $invoice->is_quotation = 0;
                 $invoice->sub_status = null;
-                $invoice->invoice_no = $this->transactionUtil->getInvoiceNumber($businessId, 'final', $order->location_id);
+                $invoice->invoice_no = $this->nextSalesOrderInvoiceNumber($businessId, $order->location_id, $request->input('sale_date'));
                 $invoice->parent_transaction_id = $order->id;
                 $invoice->source_quotation_id = null;
                 $invoice->receipt_fulfillment_enabled = false;
@@ -504,6 +508,18 @@ class SalesOrderController extends Controller
             \Log::error('Partial invoice creation failed: '.$e->getMessage());
             return back()->withInput()->with('status', ['success' => 0, 'msg' => trans('messages.something_went_wrong')]);
         }
+    }
+
+    private function nextSalesOrderInvoiceNumber($businessId, $locationId, $invoiceDate)
+    {
+        $year = \Carbon\Carbon::parse($invoiceDate)->format('Y');
+        do {
+            $generated = $this->transactionUtil->getInvoiceNumber($businessId, 'final', $locationId);
+            $sequence = preg_replace('~^.*[/-]~', '', (string) $generated);
+            $invoiceNumber = $year.'/'.$sequence;
+        } while (Transaction::where('business_id', $businessId)->where('invoice_no', $invoiceNumber)->exists());
+
+        return $invoiceNumber;
     }
 
     public function deliveryForm($id, $invoiceId)

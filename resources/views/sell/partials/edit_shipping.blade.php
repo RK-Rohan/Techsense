@@ -36,8 +36,8 @@
 			    </div>
 				<div class="col-md-4">
 				<div class="form-group">
-					{!! Form::label('delivery_number', 'Delivery Number:') !!}
-					{!! Form::text('delivery_number', $transaction->delivery_number, ['class' => 'form-control', 'placeholder' => 'Delivery Number']); !!}
+					{!! Form::label('delivery_number', 'Contact Number:') !!}
+					{!! Form::text('delivery_number', $transaction->delivery_number, ['class' => 'form-control', 'placeholder' => 'Contact Number']); !!}
 				</div>
 			</div>
 			<div class="col-md-4">

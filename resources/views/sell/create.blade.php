@@ -725,8 +725,8 @@ $title = __('lang_v1.sales_order');
 			</div>
 			<div class="col-md-4">
 				<div class="form-group">
-					{!! Form::label('delivery_number', 'Delivery Number:') !!}
-					{!! Form::text('delivery_number', null, ['class' => 'form-control', 'placeholder' => 'Delivery Number']); !!}
+					{!! Form::label('delivery_number', 'Contact Number:') !!}
+					{!! Form::text('delivery_number', null, ['class' => 'form-control', 'placeholder' => 'Contact Number']); !!}
 				</div>
 			</div>
 			<div class="col-md-4">

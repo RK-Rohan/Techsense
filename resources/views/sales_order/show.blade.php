@@ -32,8 +32,8 @@
                 $invoicedUnits = (float) $lines->sum('fulfillment.invoiced');
             @endphp
             <div class="progress" style="margin-top:15px"><div class="progress-bar" role="progressbar" style="width: {{ $orderedUnits > 0 ? min(100, $invoicedUnits / $orderedUnits * 100) : 0 }}%">{{ $orderedUnits > 0 ? round($invoicedUnits / $orderedUnits * 100) : 0 }}% invoiced</div></div>
-            @if(!empty($order->source_transaction_id))
-                <p><strong>Source {{ !empty($order->source_quotation_id) ? 'Quotation' : 'Sale/Draft' }}:</strong> #{{ $order->source_transaction_id }}</p>
+            @if(!empty($order->source_transaction_id) || !empty($order->source_quotation_id))
+                <p><strong>Source {{ !empty($order->source_quotation_id) ? 'Quotation' : 'Sale/Draft' }}:</strong> {{ $sourceTransaction->invoice_no ?? ('#'.($order->source_transaction_id ?: $order->source_quotation_id)) }}</p>
             @endif
             @if($purchaseOrders->isNotEmpty())
                 <h4 id="purchase-orders">Purchase Orders</h4>
@@ -51,8 +51,13 @@
                     </tr></thead>
                     <tbody>
                     @foreach($lines as $line)
+                        @php
+                            $orderProductName = trim(preg_replace('/\bDUMMY\b/i', '', $line->product->name ?? ''));
+                            $orderVariationName = trim(preg_replace('/\bDUMMY\b/i', '', $line->variations->name ?? ''));
+                            $orderProductLabel = trim($orderProductName.' '.$orderVariationName);
+                        @endphp
                         <tr>
-                            <td>{{ $line->product->name ?? '' }} {{ $line->variations->name ?? '' }}</td>
+                            <td>{{ $orderProductLabel }}</td>
                             <td>{{ @format_quantity($line->quantity) }}</td>
                             <td>{{ @format_quantity($line->fulfillment['purchased']) }}</td>
                             <td>{{ @format_quantity($line->fulfillment['received']) }}</td>
@@ -133,7 +138,7 @@
             <hr>
             <h4>Delivery History</h4>
             <div class="table-responsive"><table class="table table-condensed">
-                <thead><tr><th>Date</th><th>Invoice</th><th>Delivery Number</th><th>Quantity</th><th>User</th></tr></thead>
+                <thead><tr><th>Date</th><th>Invoice</th><th>Contact Number</th><th>Quantity</th><th>User</th></tr></thead>
                 <tbody>
                 @forelse($deliveries as $delivery)
                     <tr><td>{{ @format_datetime($delivery->delivered_at) }}</td><td>{{ $invoices->firstWhere('id', $delivery->invoice_id)->invoice_no ?? ('#'.$delivery->invoice_id) }}</td><td>{{ $delivery->delivery_number ?? '--' }}</td><td>{{ @format_quantity($delivery->quantity) }}</td><td>#{{ $delivery->delivered_by ?? '' }}</td></tr>
