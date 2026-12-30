@@ -89,6 +89,27 @@
         };
 
         $(document).ready(function() {
+            function applyAccountingDateRange($input, table) {
+                $input.daterangepicker(dateRangeSettings, function(start, end) {
+                    $input.val(start.format(moment_date_format) + ' ~ ' + end.format(moment_date_format));
+                    table.ajax.reload();
+                });
+                $input.on('cancel.daterangepicker', function() {
+                    $input.val('');
+                    table.ajax.reload();
+                });
+            }
+            function addDateRange(data, selector) {
+                var $input = $(selector);
+                if ($input.length && $input.val() && $input.data('daterangepicker')) {
+                    data.start_date = $input.data('daterangepicker').startDate.format('YYYY-MM-DD');
+                    data.end_date = $input.data('daterangepicker').endDate.format('YYYY-MM-DD');
+                }
+            }
+            applyAccountingDateRange($('#accounting_sell_date_range'), {ajax:{reload:function(){if(sell_table)sell_table.ajax.reload();}}});
+            applyAccountingDateRange($('#sell_payment_table_date_range'), {ajax:{reload:function(){if(sell_payment_table)sell_payment_table.ajax.reload();}}});
+            applyAccountingDateRange($('#purchase_payment_table_date_range'), {ajax:{reload:function(){if(purchase_payment_table)purchase_payment_table.ajax.reload();}}});
+            applyAccountingDateRange($('#accounting_expense_date_range'), {ajax:{reload:function(){if(transaction_expense_table)transaction_expense_table.ajax.reload();}}});
             var savedPurchaseFilters = purchaseFilterStorage.get();
             var savedPurchaseStart = null;
             var savedPurchaseEnd = null;
@@ -149,6 +170,7 @@
                 "ajax": {
                     "url": base_path + "/accounting/transactions?type=sell&datatable=sell",
                     "data": function(d) {
+                        addDateRange(d, '#accounting_sell_date_range');
                         if ($('#sell_list_filter_date_range').val()) {
                             var start = $('#sell_list_filter_date_range').data('daterangepicker')
                                 .startDate.format('YYYY-MM-DD');
@@ -252,6 +274,7 @@
                 "ajax": {
                     "url": base_path + "/accounting/transactions?transaction_type=sell&datatable=payment",
                     "data": function(d) {
+                        addDateRange(d, '#sell_payment_table_date_range');
                         // d.account_id = $('#account_id').val();
                         // var start_date = '';
                         // var endDate = '';
@@ -309,6 +332,7 @@
                     "url": base_path +
                         "/accounting/transactions?transaction_type=purchase&datatable=payment",
                     "data": function(d) {
+                        addDateRange(d, '#purchase_payment_table_date_range');
                         // d.account_id = $('#account_id').val();
                         // var start_date = '';
                         // var endDate = '';
@@ -491,7 +515,7 @@
                 serverSide: true,
                 ajax: {
                     url: '/accounting/transactions?type=expense&datatable=expense',
-                    data: function(d) {},
+                    data: function(d) { addDateRange(d, '#accounting_expense_date_range'); },
                 },
                 scrollY: "75vh",
                 scrollX: true,

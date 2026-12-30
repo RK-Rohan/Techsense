@@ -33,31 +33,24 @@ class OperationalPostingService
         $customer = $this->ledgers->customer($businessId, $transaction->contact_id);
         $revenue = $this->ledgers->byCode($businessId, '4001');
         $vat = $this->ledgers->byCode($businessId, '2120');
-        $itemTaxAmount = round((float) ($transaction->item_tax_amount ?: $transaction->sell_lines()->whereNull('parent_sell_line_id')->selectRaw('COALESCE(SUM(quantity * item_tax), 0) as item_tax')->value('item_tax')), 4, PHP_ROUND_HALF_UP);
         $vatAmount = round((float) $transaction->tax_amount, 4, PHP_ROUND_HALF_UP);
         $grandTotal = round((float) $transaction->final_total, 4, PHP_ROUND_HALF_UP);
         $discountAmount = round((float) $transaction->discount_amount, 4, PHP_ROUND_HALF_UP);
         if ($transaction->discount_type === 'percentage') {
             $discountAmount = round((float) $transaction->total_before_tax * $discountAmount / 100, 4, PHP_ROUND_HALF_UP);
         }
-        $itemTaxLedger = $itemTaxAmount > 0
-            ? $this->ledgers->ensureLeafUnder($businessId, $this->ledgers->control($businessId, '2800', 'tax', 'liability'), 'Sales Tax Payable (Item Tax)')
-            : null;
-        $revenueAmount = round($grandTotal + $discountAmount - $itemTaxAmount - $vatAmount, 4, PHP_ROUND_HALF_UP);
+        $revenueAmount = round($grandTotal + $discountAmount - $vatAmount, 4, PHP_ROUND_HALF_UP);
         if ($revenueAmount < 0) {
             throw new \DomainException('Sales tax amounts exceed the invoice total.');
         }
 
         $lines = [
-            ['accounting_account_id' => $customer->id, 'amount' => $grandTotal, 'type' => 'debit', 'subledger_type' => 'customer', 'subledger_id' => $transaction->contact_id],
+            ['accounting_account_id' => $customer->id, 'amount' => $grandTotal, 'type' => 'debit', 'subledger_type' => 'customer_company', 'subledger_id' => $customer->source_id],
             ['accounting_account_id' => $revenue->id, 'amount' => $revenueAmount, 'type' => 'credit'],
         ];
         if ($discountAmount > 0) {
             $discount = $this->ledgers->byCode($businessId, '4004');
             $lines[] = ['accounting_account_id' => $discount->id, 'amount' => $discountAmount, 'type' => 'debit'];
-        }
-        if ($itemTaxAmount > 0) {
-            $lines[] = ['accounting_account_id' => $itemTaxLedger->id, 'amount' => $itemTaxAmount, 'type' => 'credit'];
         }
         if ($vatAmount > 0) {
             $lines[] = ['accounting_account_id' => $vat->id, 'amount' => $vatAmount, 'type' => 'credit'];
@@ -83,20 +76,15 @@ class OperationalPostingService
         $total = round((float) $transaction->final_total, 4, PHP_ROUND_HALF_UP);
         $ratio = (float) $parent->final_total > 0 ? min($total / (float) $parent->final_total, 1) : 0;
         $vatAmount = round((float) $parent->tax_amount * $ratio, 4, PHP_ROUND_HALF_UP);
-        $itemTaxAmount = round((float) $parent->item_tax_amount * $ratio, 4, PHP_ROUND_HALF_UP);
         $salesReturns = $this->ledgers->byCode($businessId, '4003');
         $contactId = $transaction->contact_id ?: $parent->contact_id;
         $customer = $this->ledgers->customer($businessId, $contactId);
         $lines = [
-            ['accounting_account_id' => $salesReturns->id, 'amount' => max($total - $vatAmount - $itemTaxAmount, 0), 'type' => 'debit'],
-            ['accounting_account_id' => $customer->id, 'amount' => $total, 'type' => 'credit', 'subledger_type' => 'customer', 'subledger_id' => $contactId],
+            ['accounting_account_id' => $salesReturns->id, 'amount' => max($total - $vatAmount, 0), 'type' => 'debit'],
+            ['accounting_account_id' => $customer->id, 'amount' => $total, 'type' => 'credit', 'subledger_type' => 'customer_company', 'subledger_id' => $customer->source_id],
         ];
         if ($vatAmount > 0) {
             $lines[] = ['accounting_account_id' => $this->ledgers->byCode($businessId, '2120')->id, 'amount' => $vatAmount, 'type' => 'debit'];
-        }
-        if ($itemTaxAmount > 0) {
-            $itemTaxLedger = $this->ledgers->ensureLeafUnder($businessId, $this->ledgers->control($businessId, '2800', 'tax', 'liability'), 'Sales Tax Payable (Item Tax)');
-            $lines[] = ['accounting_account_id' => $itemTaxLedger->id, 'amount' => $itemTaxAmount, 'type' => 'debit'];
         }
         $journal = $this->journals->post($businessId, 'transaction', $transaction->id, $purpose, $transaction->transaction_date ?: now(), $transaction->created_by, $lines, 'Sales return '.$transaction->invoice_no);
 
@@ -374,12 +362,12 @@ class OperationalPostingService
                 $deposit = $this->ledgers->subledger($businessId, $this->ledgers->control($businessId, '2700', 'deferred', 'liability'), 'customer_advance', $transaction->contact_id, $transaction->contact->name);
                 $lines = [
                     ['accounting_account_id' => $deposit->id, 'amount' => $settled, 'type' => $isReturn ? 'credit' : 'debit', 'subledger_type' => 'customer', 'subledger_id' => $transaction->contact_id],
-                    ['accounting_account_id' => $receivable->id, 'amount' => $settled, 'type' => $isReturn ? 'debit' : 'credit', 'subledger_type' => 'customer', 'subledger_id' => $transaction->contact_id],
+                    ['accounting_account_id' => $receivable->id, 'amount' => $settled, 'type' => $isReturn ? 'debit' : 'credit', 'subledger_type' => 'customer_company', 'subledger_id' => $receivable->source_id],
                 ];
             } else {
                 $lines = [
                     ['accounting_account_id' => $cash->id, 'amount' => $amount, 'type' => $isReturn ? 'credit' : 'debit'],
-                    ['accounting_account_id' => $receivable->id, 'amount' => $settled, 'type' => $isReturn ? 'debit' : 'credit', 'subledger_type' => 'customer', 'subledger_id' => $transaction->contact_id],
+                    ['accounting_account_id' => $receivable->id, 'amount' => $settled, 'type' => $isReturn ? 'debit' : 'credit', 'subledger_type' => 'customer_company', 'subledger_id' => $receivable->source_id],
                 ];
             }
             if ($vds > 0 && $payment->method !== 'advance') {

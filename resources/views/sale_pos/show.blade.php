@@ -283,7 +283,7 @@
               <td><span class="display_currency pull-right" data-currency_symbol="true">{{ max(0, $sell->total_before_tax - $sell_item_tax_amount) }}</span></td>
             </tr>
             <tr>
-              <th>Item Tax: </th>
+              <th>Item Charge (included in sales price): </th>
               <td><b>(+)</b></td>
               <td><span class="display_currency pull-right" data-currency_symbol="true">{{ $sell_item_tax_amount }}</span></td>
             </tr>
@@ -312,7 +312,7 @@
               </tr>
             @endif
             <tr>
-              <th>VAT (%):</th>
+              <th>VAT:</th>
               <td><b>(+)</b></td>
               <td class="text-right">
                 @if(!empty($order_taxes))

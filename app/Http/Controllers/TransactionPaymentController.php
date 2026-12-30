@@ -644,7 +644,7 @@ class TransactionPaymentController extends Controller
             $transaction = null;
             if (! empty($single_payment_line->transaction_id)) {
                 $transaction = Transaction::where('id', $single_payment_line->transaction_id)
-                                ->with(['contact', 'location', 'transaction_for'])
+                                ->with(['contact', 'location', 'transaction_for', 'payment_lines'])
                                 ->first();
             } else {
                 $child_payment = TransactionPayment::where('business_id', $business_id)

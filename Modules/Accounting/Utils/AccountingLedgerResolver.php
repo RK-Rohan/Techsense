@@ -86,8 +86,69 @@ class AccountingLedgerResolver
     {
         $contact = Contact::where('business_id', $businessId)->findOrFail($contactId);
         $parent = $this->control($businessId, '1100', 'receivable', 'asset');
+        $companyName = trim((string) $contact->supplier_business_name) ?: trim((string) $contact->name);
+        $companyAccount = AccountingAccount::where('business_id', $businessId)
+            ->where('parent_account_id', $parent->id)
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($companyName)])->first();
+        $legacyAccount = AccountingAccount::where('business_id', $businessId)
+            ->where('source_type', 'customer')->where('source_id', $contact->id)->first();
+        if ($legacyAccount && trim((string) $legacyAccount->name) !== $companyName) {
+            $legacyAccount = null;
+        }
+        $account = $companyAccount ?: ($legacyAccount ?: $this->customerName($businessId, $companyName));
 
-        return $this->subledger($businessId, $parent, 'customer', $contact->id, $contact->name);
+        if (! $companyAccount) {
+            $duplicateNames = AccountingAccount::where('business_id', $businessId)
+                ->where('parent_account_id', $parent->id)
+                ->whereRaw('LOWER(name) = ?', [mb_strtolower($companyName)])
+                ->where('id', '!=', $account->id)->pluck('id');
+            AccountingAccount::whereIn('id', $duplicateNames)->update(['status' => 'inactive']);
+            if (trim((string) $account->name) !== $companyName) {
+                $account->name = $companyName;
+            }
+            $account->source_type = 'customer_company';
+            $account->source_id = $account->id;
+            $account->save();
+        } elseif ($account->source_type !== 'customer_company' || (int) $account->source_id !== (int) $account->id) {
+            $account->source_type = 'customer_company';
+            $account->source_id = $account->id;
+            $account->save();
+        }
+
+        return $account;
+    }
+
+    public function customerName($businessId, $companyName)
+    {
+        $companyName = trim((string) $companyName);
+        if ($companyName === '') {
+            throw new \DomainException('A customer company name is required for the receivable subledger.');
+        }
+        $parent = $this->control($businessId, '1100', 'receivable', 'asset');
+        $existing = AccountingAccount::where('business_id', $businessId)
+            ->where('parent_account_id', $parent->id)
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($companyName)])->first();
+        if ($existing) {
+            return $existing;
+        }
+
+        $account = new AccountingAccount();
+        $account->business_id = $businessId;
+        $account->name = $companyName;
+        $account->gl_code = $this->nextUnusedCode($businessId, $parent->gl_code);
+        $account->account_primary_type = $parent->account_primary_type;
+        $account->account_sub_type_id = $parent->account_sub_type_id;
+        $account->detail_type_id = $parent->detail_type_id;
+        $account->parent_account_id = $parent->id;
+        $account->source_type = 'customer_company';
+        $account->source_id = 0;
+        $account->status = 'active';
+        $account->is_control_ledger = false;
+        $account->created_by = auth()->id() ?: 1;
+        $account->save();
+        $account->source_id = $account->id;
+        $account->save();
+        return $account;
     }
 
     public function supplier($businessId, $contactId)

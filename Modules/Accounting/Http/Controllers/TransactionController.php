@@ -82,6 +82,12 @@ class TransactionController extends Controller
         $business_id = request()->session()->get('user.business_id');
 
         $sells = $this->transactionUtil->getListSells($business_id, $sale_type);
+        if (request()->filled('start_date')) {
+            $sells->whereDate('transactions.transaction_date', '>=', request('start_date'));
+        }
+        if (request()->filled('end_date')) {
+            $sells->whereDate('transactions.transaction_date', '<=', request('end_date'));
+        }
         $sells->groupBy('transactions.id');
 
         $payment_types = $this->transactionUtil->payment_types(null, true, $business_id);
@@ -240,7 +246,9 @@ class TransactionController extends Controller
                     ->where('T.type', $transaction_type)
                     ->whereNull('transaction_payments.parent_id')
                     ->where('transaction_payments.method', '!=', 'advance')
-                    ->leftjoin('contacts as c', 'transaction_payments.payment_for', '=', 'c.id')
+                    ->when(request()->filled('start_date'), function ($q) { $q->whereDate('transaction_payments.paid_on', '>=', request('start_date')); })
+                    ->when(request()->filled('end_date'), function ($q) { $q->whereDate('transaction_payments.paid_on', '<=', request('end_date')); })
+                    ->leftjoin('contacts as c', 'T.contact_id', '=', 'c.id')
                     ->select([
                         'paid_on',
                         'payment_ref_no',
@@ -253,9 +261,12 @@ class TransactionController extends Controller
                         'transaction_payments.id as payment_id',
                         'transaction_payments.account_id',
                         'c.name as contact_name',
+                        'c.supplier_business_name as company_name',
                         'c.type as contact_type',
                         'transaction_payments.is_advance',
                         'transaction_payments.amount',
+                        'transaction_payments.vds_amount',
+                        'transaction_payments.ait_amount',
                         'transaction_payments.id as transaction_payment_id',
                     ]);
 
@@ -264,7 +275,8 @@ class TransactionController extends Controller
                     return $this->transactionUtil->format_date($row->paid_on, true);
                 })
                 ->editColumn('amount', function ($row) {
-                    return $this->transactionUtil->num_f($row->amount, true);
+                    $settled = (float) $row->amount + (float) ($row->vds_amount ?? 0) + (float) ($row->ait_amount ?? 0);
+                    return $this->transactionUtil->num_f($settled, true);
                 })
                 ->addColumn('details', function ($row) {
                     $details = '';
@@ -272,7 +284,7 @@ class TransactionController extends Controller
                     if ($row->contact_type == 'supplier') {
                         $details = '<b>'.__('role.supplier').':</b> '.$row->contact_name;
                     } else {
-                        $details = '<b>'.__('role.customer').':</b> '.$row->contact_name;
+                        $details = '<b>'.__('role.customer').':</b> '.($row->company_name ?: $row->contact_name);
                     }
 
                     return $details;
@@ -343,6 +355,12 @@ class TransactionController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
         $purchases = $this->transactionUtil->getListPurchases($business_id);
+        if (request()->filled('start_date')) {
+            $purchases->whereDate('transactions.transaction_date', '>=', request('start_date'));
+        }
+        if (request()->filled('end_date')) {
+            $purchases->whereDate('transactions.transaction_date', '<=', request('end_date'));
+        }
 
         return Datatables::of($purchases)
                 ->addColumn('action', function ($row) {
@@ -408,6 +426,12 @@ class TransactionController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
         $expenses = $this->transactionUtil->getListExpenses($business_id);
+        if (request()->filled('start_date')) {
+            $expenses->whereDate('transactions.transaction_date', '>=', request('start_date'));
+        }
+        if (request()->filled('end_date')) {
+            $expenses->whereDate('transactions.transaction_date', '<=', request('end_date'));
+        }
 
         return Datatables::of($expenses)
         ->addColumn(

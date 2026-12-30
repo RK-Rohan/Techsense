@@ -1,7 +1,10 @@
 <div class="pos-tab-content">
     <div class="row">
         <div class="col-sm-4">
-            
+            <div class="form-group">
+                {!! Form::label($id . '_date_range', __('report.date_range') . ':') !!}
+                {!! Form::text($id . '_date_range', null, ['class' => 'form-control accounting-payment-date-range', 'readonly', 'placeholder' => __('lang_v1.select_a_date_range')]) !!}
+            </div>
         </div>
     </div>
 
