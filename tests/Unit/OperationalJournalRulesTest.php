@@ -113,6 +113,7 @@ class OperationalJournalRulesTest extends TestCase
             $table->bigIncrements('id');
             $table->unsignedBigInteger('transaction_id');
             $table->unsignedBigInteger('parent_sell_line_id')->nullable();
+            $table->unsignedBigInteger('so_line_id')->nullable();
             $table->decimal('quantity', 22, 4)->default(0);
             $table->decimal('item_tax', 22, 4)->default(0);
             $table->unsignedInteger('tax_id')->nullable();
@@ -140,6 +141,23 @@ class OperationalJournalRulesTest extends TestCase
             $table->decimal('purchase_price', 22, 4)->default(0);
             $table->decimal('item_tax', 22, 4)->default(0);
             $table->unsignedInteger('tax_id')->nullable();
+        });
+        $schema->create('transaction_sell_lines_purchase_lines', function (Blueprint $table) {
+            $table->bigIncrements('id');
+            $table->unsignedBigInteger('sell_line_id');
+            $table->unsignedBigInteger('purchase_line_id');
+            $table->decimal('quantity', 22, 4)->default(0);
+            $table->decimal('qty_returned', 22, 4)->default(0);
+        });
+        $schema->create('sales_order_deliveries', function (Blueprint $table) {
+            $table->bigIncrements('id');
+            $table->unsignedInteger('business_id');
+            $table->unsignedInteger('sales_order_id');
+            $table->unsignedInteger('invoice_id');
+            $table->unsignedInteger('invoice_line_id');
+            $table->decimal('quantity', 22, 4);
+            $table->dateTime('delivered_at');
+            $table->timestamps();
         });
         $schema->create('shipping_lines', function (Blueprint $table) {
             $table->bigIncrements('id');
@@ -196,6 +214,7 @@ class OperationalJournalRulesTest extends TestCase
         $this->addLedger('Supplier Advance Control', '1400', 'asset', true);
         $this->addLedger('Purchases', '5001', 'expenses');
         $this->addLedger('Carriage Inward', '5004', 'expenses');
+        $this->addLedger('Cost of Goods Sold', '5110', 'cost_of_goods_sold', true);
         $this->addLedger('Input VAT', '1403', 'asset');
         $this->addLedger('Administrative Expenses', '6200', 'expenses', true);
         $this->addLedger('Expense Payables', '2450', 'liability', true);
@@ -278,6 +297,74 @@ class OperationalJournalRulesTest extends TestCase
         $this->assertBalanced();
     }
 
+    public function test_deduction_only_sales_payment_posts_without_assuming_a_bank_account()
+    {
+        (new OperationalPostingService())->sell(Transaction::findOrFail(33));
+        DB::table('transaction_payments')->insert([
+            'id' => 58, 'business_id' => 1, 'transaction_id' => 33, 'amount' => 0,
+            'method' => 'other', 'account_id' => null, 'payment_ref_no' => 'SP-TAX-ONLY',
+            'paid_on' => '2026-12-30 00:00:00', 'created_by' => 1, 'is_return' => false,
+            'is_advance' => false, 'vds_amount' => 50, 'ait_amount' => 0,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        (new OperationalPostingService())->payment(TransactionPayment::findOrFail(58));
+        $mappingId = DB::table('accounting_journal_sources')->where('source_type', 'transaction_payment')
+            ->where('source_id', 58)->where('purpose', 'payment')->value('current_mapping_id');
+        $lines = DB::table('accounting_accounts_transactions')->where('acc_trans_mapping_id', $mappingId)->get();
+
+        $this->assertCount(2, $lines);
+        $this->assertLineIn($lines, $this->customerLedger->id, 'credit', 50, 'customer_company', $this->customerLedger->id);
+        $this->assertLineIn($lines, $this->accountNamed('VDS Receivable'), 'debit', 50);
+        $this->assertBalanced();
+    }
+
+    public function test_partial_sales_order_delivery_posts_only_delivered_cost_and_reposts_as_quantity_grows()
+    {
+        $inventoryLedger = $this->addLedger('Inventory Asset', '130001', 'asset');
+        DB::table('transactions')->insert([
+            'id' => 34, 'business_id' => 1, 'type' => 'purchase', 'status' => 'received', 'contact_id' => 8,
+            'transaction_date' => '2026-12-30 00:00:00', 'created_by' => 1, 'total_before_tax' => 200,
+            'final_total' => 220, 'shipping_charges' => 20, 'ref_no' => 'PO-DELIVERY',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('purchase_lines')->insert([
+            'id' => 44, 'transaction_id' => 34, 'quantity' => 2, 'purchase_price' => 100,
+            'item_tax' => 0,
+        ]);
+        DB::table('purchase_shipping_allocations')->insert([
+            'transaction_id' => 34, 'shipping_line_id' => 3, 'amount' => 20, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $sellLineId = DB::table('transaction_sell_lines')->where('transaction_id', 33)->value('id');
+        DB::table('transaction_sell_lines')->where('id', $sellLineId)->update(['so_line_id' => 99]);
+        DB::table('transaction_sell_lines_purchase_lines')->insert([
+            'sell_line_id' => $sellLineId, 'purchase_line_id' => 44, 'quantity' => 1, 'qty_returned' => 0,
+        ]);
+        DB::table('sales_order_deliveries')->insert([
+            'business_id' => 1, 'sales_order_id' => 90, 'invoice_id' => 33, 'invoice_line_id' => $sellLineId,
+            'quantity' => 0.4, 'delivered_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $posting = new OperationalPostingService();
+        $posting->sell(Transaction::findOrFail(33));
+        $source = DB::table('accounting_journal_sources')->where('source_type', 'transaction')->where('source_id', 33)->where('purpose', 'delivery_cogs')->first();
+        $lines = DB::table('accounting_accounts_transactions')->where('acc_trans_mapping_id', $source->current_mapping_id)->get();
+        $cogsId = AccountingAccount::where('name', 'Cost of Goods Sold (Delivered)')->value('id');
+        $this->assertLineIn($lines, $cogsId, 'debit', 44);
+
+        DB::table('sales_order_deliveries')->insert([
+            'business_id' => 1, 'sales_order_id' => 90, 'invoice_id' => 33, 'invoice_line_id' => $sellLineId,
+            'quantity' => 0.6, 'delivered_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $posting->sell(Transaction::findOrFail(33));
+        $source = DB::table('accounting_journal_sources')->where('source_type', 'transaction')->where('source_id', 33)->where('purpose', 'delivery_cogs')->first();
+        $lines = DB::table('accounting_accounts_transactions')->where('acc_trans_mapping_id', $source->current_mapping_id)->get();
+        $this->assertLineIn($lines, $cogsId, 'debit', 110);
+        $this->assertLineIn($lines, $inventoryLedger->id, 'credit', 100);
+        $this->assertLineIn($lines, $this->accountId('5004'), 'credit', 10);
+        $this->assertBalanced();
+    }
+
     public function test_problem_queue_keeps_reason_until_a_successful_repost()
     {
         $problems = new JournalProblemService();
@@ -336,11 +423,12 @@ class OperationalJournalRulesTest extends TestCase
             'transaction_id' => 34, 'shipping_line_id' => 3, 'amount' => 100, 'created_at' => now(), 'updated_at' => now(),
         ]);
 
+        $inventoryLedger = $this->addLedger('Inventory Asset', '130001', 'asset');
         $posting = new OperationalPostingService();
         $posting->purchase(Transaction::findOrFail(34));
         $supplierLedgerId = AccountingAccount::where('name', 'Supplier Ltd.')->value('id');
         $carrierLedgerId = AccountingAccount::where('name', 'Carrier Ltd.')->value('id');
-        $this->assertLine(34, $this->accountId('5001'), 'debit', 1000);
+        $this->assertLine(34, $inventoryLedger->id, 'debit', 1000);
         $this->assertLine(34, $this->accountId('1403'), 'debit', 50);
         $this->assertLine(34, $this->accountId('5004'), 'debit', 100);
         $this->assertLine(34, $supplierLedgerId, 'credit', 1050, 'supplier', 8);

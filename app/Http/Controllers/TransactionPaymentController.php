@@ -86,6 +86,14 @@ class TransactionPaymentController extends Controller
                     $inputs['vds_amount'] = 0;
                     $inputs['ait_amount'] = 0;
                 }
+                if ($inputs['method'] === 'advance') {
+                    $inputs['vds_amount'] = 0;
+                    $inputs['ait_amount'] = 0;
+                }
+                if ($inputs['amount'] < 0 || $inputs['vds_amount'] < 0 || $inputs['ait_amount'] < 0
+                    || ($inputs['amount'] + $inputs['vds_amount'] + $inputs['ait_amount']) <= 0) {
+                    throw new \InvalidArgumentException('Received amount and deductions must be zero or positive, with a positive total settlement.');
+                }
                 $inputs['created_by'] = auth()->user()->id;
                 $inputs['payment_for'] = $transaction->contact_id;
 
@@ -100,6 +108,10 @@ class TransactionPaymentController extends Controller
                 if (! empty($request->input('account_id')) && $inputs['method'] != 'advance') {
                     $inputs['account_id'] = $request->input('account_id');
                 }
+                $inputs['account_id'] = $this->validatedPaymentAccountId(
+                    $business_id, $inputs['method'], $inputs['account_id'] ?? null, null,
+                    $transaction->type === 'sell' && $inputs['amount'] == 0 && ($inputs['vds_amount'] + $inputs['ait_amount']) > 0
+                );
 
 
                 $prefix_type = 'purchase_payment';
@@ -132,7 +144,7 @@ class TransactionPaymentController extends Controller
                     throw new AdvanceBalanceNotAvailable(__('lang_v1.required_advance_balance_not_available'));
                 }
 
-                if (! empty($inputs['amount'])) {
+                if (($inputs['amount'] + $inputs['vds_amount'] + $inputs['ait_amount']) > 0) {
                     $tp = TransactionPayment::create($inputs);
                     
                     if (! empty($request->input('denominations'))) {
@@ -195,11 +207,8 @@ class TransactionPaymentController extends Controller
                                         ->first();
             $payments_query = TransactionPayment::where('transaction_id', $id);
 
-            $accounts_enabled = false;
-            if ($this->moduleUtil->isModuleEnabled('account')) {
-                $accounts_enabled = true;
-                $payments_query->with(['payment_account']);
-            }
+            $accounts_enabled = true;
+            $payments_query->with(['payment_account']);
 
             $payments = $payments_query->get();
             $location_id = ! empty($transaction->location_id) ? $transaction->location_id : null;
@@ -265,17 +274,12 @@ class TransactionPaymentController extends Controller
             $inputs['amount'] = $this->transactionUtil->num_uf($inputs['amount']);
             $inputs['vds_amount'] = $this->transactionUtil->num_uf($inputs['vds_amount'] ?? 0);
             $inputs['ait_amount'] = $this->transactionUtil->num_uf($inputs['ait_amount'] ?? 0);
-
             if ($inputs['method'] == 'custom_pay_1') {
                 $inputs['transaction_no'] = $request->input('transaction_no_1');
             } elseif ($inputs['method'] == 'custom_pay_2') {
                 $inputs['transaction_no'] = $request->input('transaction_no_2');
             } elseif ($inputs['method'] == 'custom_pay_3') {
                 $inputs['transaction_no'] = $request->input('transaction_no_3');
-            }
-
-            if (! empty($request->input('account_id'))) {
-                $inputs['account_id'] = $request->input('account_id');
             }
 
             $payment = TransactionPayment::where('method', '!=', 'advance')->findOrFail($id);
@@ -300,7 +304,16 @@ class TransactionPaymentController extends Controller
             if ($transaction && $transaction->type !== 'sell') {
                 $inputs['vds_amount'] = 0;
                 $inputs['ait_amount'] = 0;
-            } elseif ($transaction && $inputs['method'] !== 'advance') {
+            }
+            if ($inputs['amount'] < 0 || $inputs['vds_amount'] < 0 || $inputs['ait_amount'] < 0
+                || ($inputs['amount'] + $inputs['vds_amount'] + $inputs['ait_amount']) <= 0) {
+                throw new \InvalidArgumentException('Received amount and deductions must be zero or positive, with a positive total settlement.');
+            }
+            $inputs['account_id'] = $this->validatedPaymentAccountId(
+                $business_id, $inputs['method'], $request->input('account_id'), $payment->account_id,
+                $transaction && $transaction->type === 'sell' && $inputs['amount'] == 0 && ($inputs['vds_amount'] + $inputs['ait_amount']) > 0
+            );
+            if ($transaction && $transaction->type === 'sell' && $inputs['method'] !== 'advance') {
                 $oldSettlement = (float) $payment->amount + (float) $payment->vds_amount + (float) $payment->ait_amount;
                 $remaining = max((float) $transaction->final_total - ((float) $this->transactionUtil->getTotalPaid($transaction->id) - $oldSettlement), 0);
                 if ($inputs['amount'] + $inputs['vds_amount'] + $inputs['ait_amount'] > $remaining + 0.005) {
@@ -342,6 +355,41 @@ class TransactionPaymentController extends Controller
         }
 
         return redirect()->back()->with(['status' => $output]);
+    }
+
+    protected function validatedPaymentAccountId($businessId, $method, $requestedAccountId = null, $existingAccountId = null, $deductionOnly = false)
+    {
+        $method = strtolower(trim((string) $method));
+        if ($deductionOnly) {
+            return null;
+        }
+        if (in_array($method, ['cash', 'advance'], true)) {
+            if ($method === 'advance') {
+                return null;
+            }
+            if (empty($requestedAccountId)) {
+                return null;
+            }
+        }
+
+        $accountId = $requestedAccountId ?: $existingAccountId;
+        if (empty($accountId)) {
+            throw new \InvalidArgumentException('Choose the exact bank or cash Payment Account before saving this payment.');
+        }
+
+        $account = \App\Account::where('business_id', $businessId)->find($accountId);
+        if (! $account) {
+            throw new \InvalidArgumentException('The selected Payment Account does not belong to this business.');
+        }
+
+        if ($method === 'cash') {
+            $normalized = strtolower(preg_replace('/[^a-z0-9]+/i', '', $account->name));
+            if (! in_array($normalized, ['cash', 'cashinhand', 'officecash', 'pettycash'], true)) {
+                throw new \InvalidArgumentException('Payment method is Cash, but the selected Payment Account is '.$account->name.'.');
+            }
+        }
+
+        return $account->id;
     }
 
     /**

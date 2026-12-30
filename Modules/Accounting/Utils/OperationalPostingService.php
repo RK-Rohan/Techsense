@@ -150,7 +150,7 @@ class OperationalPostingService
 
         $cogs = $this->ledgers->ensureLeafUnder($businessId, $this->ledgers->control($businessId, '5110', 'cost of goods sold', 'cost_of_goods_sold'), 'Cost of Goods Sold (Delivered)');
         $lines = [
-            ['accounting_account_id' => $this->ledgers->byCode($businessId, '5001')->id, 'amount' => $productCost, 'type' => 'debit'],
+            ['accounting_account_id' => $this->ledgers->purchaseProductAccount($businessId)->id, 'amount' => $productCost, 'type' => 'debit'],
             ['accounting_account_id' => $this->ledgers->byCode($businessId, '5004')->id, 'amount' => $carriageCost, 'type' => 'debit'],
             ['accounting_account_id' => $cogs->id, 'amount' => $total, 'type' => 'credit'],
         ];
@@ -164,37 +164,79 @@ class OperationalPostingService
         if (! DB::getSchemaBuilder()->hasTable('transaction_sell_lines_purchase_lines')) {
             return null;
         }
-        $costs = DB::table('transaction_sell_lines_purchase_lines as tspl')
-            ->join('transaction_sell_lines as tsl', 'tsl.id', '=', 'tspl.sell_line_id')
-            ->join('purchase_lines as pl', 'pl.id', '=', 'tspl.purchase_line_id')
-            ->join('transactions as purchase', 'purchase.id', '=', 'pl.transaction_id')
-            ->where('tsl.transaction_id', $transaction->id)
-            ->where('purchase.business_id', $businessId)
-            ->where('purchase.type', 'purchase')
-            ->where('purchase.status', 'received')
-            ->selectRaw('COALESCE(SUM(tspl.quantity * pl.purchase_price), 0) as product_cost')
-            ->selectRaw('COALESCE(SUM(tspl.quantity * (COALESCE((SELECT SUM(psa.amount) FROM purchase_shipping_allocations psa WHERE psa.transaction_id = purchase.id), purchase.shipping_charges) / NULLIF((SELECT SUM(pl2.quantity) FROM purchase_lines pl2 WHERE pl2.transaction_id = purchase.id), 0))), 0) as carriage_cost')
-            ->first();
+        $hasSalesOrderLines = DB::getSchemaBuilder()->hasTable('sales_order_deliveries')
+            && DB::table('transaction_sell_lines')->where('transaction_id', $transaction->id)->whereNotNull('so_line_id')->exists();
+        if ($hasSalesOrderLines) {
+            $costs = $this->salesOrderDeliveredCost($transaction);
+        } else {
+            $costs = DB::table('transaction_sell_lines_purchase_lines as tspl')
+                ->join('transaction_sell_lines as tsl', 'tsl.id', '=', 'tspl.sell_line_id')
+                ->join('purchase_lines as pl', 'pl.id', '=', 'tspl.purchase_line_id')
+                ->join('transactions as purchase', 'purchase.id', '=', 'pl.transaction_id')
+                ->where('tsl.transaction_id', $transaction->id)
+                ->where('purchase.business_id', $businessId)
+                ->where('purchase.type', 'purchase')
+                ->where('purchase.status', 'received')
+                ->selectRaw('COALESCE(SUM(tspl.quantity * pl.purchase_price), 0) as product_cost')
+                ->selectRaw('COALESCE(SUM(tspl.quantity * (COALESCE((SELECT SUM(psa.amount) FROM purchase_shipping_allocations psa WHERE psa.transaction_id = purchase.id), purchase.shipping_charges) / NULLIF((SELECT SUM(pl2.quantity) FROM purchase_lines pl2 WHERE pl2.transaction_id = purchase.id), 0))), 0) as carriage_cost')
+                ->first();
+        }
 
         $productCost = round((float) $costs->product_cost, 4, PHP_ROUND_HALF_UP);
         $carriageCost = round((float) $costs->carriage_cost, 4, PHP_ROUND_HALF_UP);
         $totalCost = round($productCost + $carriageCost, 4, PHP_ROUND_HALF_UP);
         if ($totalCost <= 0) {
+            if ($hasSalesOrderLines && DB::table('sales_order_deliveries')->where('invoice_id', $transaction->id)->exists()) {
+                throw new \DomainException('Delivered quantity has no linked received purchase cost; delivery COGS cannot be posted safely.');
+            }
             $this->journals->remove($businessId, 'transaction', $transaction->id, 'delivery_cogs', $transaction->transaction_date ?: now(), $transaction->created_by, 'No mapped purchase cost remains.');
             return null;
         }
 
         $cogsParent = $this->ledgers->control($businessId, '5110', 'cost of goods sold', 'cost_of_goods_sold');
         $cogs = $this->ledgers->ensureLeafUnder($businessId, $cogsParent, 'Cost of Goods Sold (Delivered)');
-        $purchases = $this->ledgers->byCode($businessId, '5001');
+        $productAccount = $this->ledgers->purchaseProductAccount($businessId);
         $carriage = $this->ledgers->byCode($businessId, '5004');
         $lines = [
             ['accounting_account_id' => $cogs->id, 'amount' => $totalCost, 'type' => 'debit'],
-            ['accounting_account_id' => $purchases->id, 'amount' => $productCost, 'type' => 'credit'],
+            ['accounting_account_id' => $productAccount->id, 'amount' => $productCost, 'type' => 'credit'],
             ['accounting_account_id' => $carriage->id, 'amount' => $carriageCost, 'type' => 'credit'],
         ];
 
         return $this->journals->post($businessId, 'transaction', $transaction->id, 'delivery_cogs', $transaction->transaction_date ?: now(), $transaction->created_by, $lines, 'Delivered goods cost for invoice '.$transaction->invoice_no);
+    }
+
+    protected function salesOrderDeliveredCost(Transaction $transaction)
+    {
+        $shipping = DB::table('purchase_shipping_allocations')->select('transaction_id')
+            ->selectRaw('SUM(amount) as shipping_total')->groupBy('transaction_id');
+        $purchaseQuantities = DB::table('purchase_lines')->select('transaction_id')
+            ->selectRaw('SUM(quantity) as purchase_quantity')->groupBy('transaction_id');
+        $unitCosts = DB::table('transaction_sell_lines_purchase_lines as tspl')
+            ->join('purchase_lines as pl', 'pl.id', '=', 'tspl.purchase_line_id')
+            ->join('transactions as purchase', 'purchase.id', '=', 'pl.transaction_id')
+            ->leftJoinSub($shipping, 'shipping_totals', function ($join) {
+                $join->on('shipping_totals.transaction_id', '=', 'purchase.id');
+            })
+            ->leftJoinSub($purchaseQuantities, 'purchase_quantities', function ($join) {
+                $join->on('purchase_quantities.transaction_id', '=', 'purchase.id');
+            })
+            ->where('purchase.business_id', $transaction->business_id)
+            ->where('purchase.type', 'purchase')->where('purchase.status', 'received')
+            ->groupBy('tspl.sell_line_id')
+            ->select('tspl.sell_line_id')
+            ->selectRaw('SUM(tspl.quantity * pl.purchase_price) / NULLIF(SUM(tspl.quantity), 0) as product_unit_cost')
+            ->selectRaw('SUM(tspl.quantity * COALESCE(shipping_totals.shipping_total, purchase.shipping_charges) / NULLIF(purchase_quantities.purchase_quantity, 0)) / NULLIF(SUM(tspl.quantity), 0) as carriage_unit_cost');
+
+        return DB::table('sales_order_deliveries as delivery')
+            ->joinSub($unitCosts, 'unit_costs', function ($join) {
+                $join->on('unit_costs.sell_line_id', '=', 'delivery.invoice_line_id');
+            })
+            ->where('delivery.business_id', $transaction->business_id)
+            ->where('delivery.invoice_id', $transaction->id)
+            ->selectRaw('COALESCE(SUM(delivery.quantity * unit_costs.product_unit_cost), 0) as product_cost')
+            ->selectRaw('COALESCE(SUM(delivery.quantity * unit_costs.carriage_unit_cost), 0) as carriage_cost')
+            ->first();
     }
 
     public function purchase(Transaction $transaction)
@@ -209,7 +251,7 @@ class OperationalPostingService
             throw new \DomainException('Received purchase total must be greater than zero before a journal can be posted.');
         }
         $supplier = $this->ledgers->supplier($businessId, $transaction->contact_id);
-        $purchases = $this->ledgers->byCode($businessId, '5001');
+        $purchases = $this->ledgers->purchaseProductAccount($businessId);
         $carriage = $this->ledgers->byCode($businessId, '5004');
         $productBase = round((float) $transaction->purchase_lines()->selectRaw('COALESCE(SUM(quantity * purchase_price), 0) as product_total')->value('product_total'), 4, PHP_ROUND_HALF_UP);
         $lineVat = round((float) $transaction->purchase_lines()->selectRaw('COALESCE(SUM(quantity * item_tax), 0) as item_tax_total')->value('item_tax_total'), 4, PHP_ROUND_HALF_UP);
@@ -292,7 +334,7 @@ class OperationalPostingService
         }
 
         $supplier = $this->ledgers->supplier($businessId, $transaction->contact_id);
-        $purchase = $this->ledgers->byCode($businessId, '5001');
+        $purchase = $this->ledgers->purchaseProductAccount($businessId);
         $total = round((float) $transaction->final_total, 4, PHP_ROUND_HALF_UP);
         if ($total <= 0) throw new \DomainException('Purchase return amount must be greater than zero.');
         $tax = min(round((float) $transaction->tax_amount, 4, PHP_ROUND_HALF_UP), $total);
@@ -402,7 +444,10 @@ class OperationalPostingService
             return $this->journals->post($businessId, 'transaction_payment', $payment->id, 'advance', $payment->paid_on ?: now(), $payment->created_by, $lines, $payment->payment_ref_no ?: 'Advance '.$payment->id);
         }
 
-        $cash = $payment->method === 'advance' ? null : $this->ledgers->cashAccount($businessId, $payment->account_id, $payment->method);
+        $salesDeductionOnly = $transaction && $transaction->type === 'sell' && $amount <= 0
+            && ((float) $payment->vds_amount + (float) $payment->ait_amount) > 0;
+        $cash = ($payment->method === 'advance' || $salesDeductionOnly)
+            ? null : $this->ledgers->cashAccount($businessId, $payment->account_id, $payment->method);
 
         if ($transaction->type === 'sell') {
             $receivable = $this->ledgers->customer($businessId, $transaction->contact_id);
@@ -420,10 +465,11 @@ class OperationalPostingService
                     ['accounting_account_id' => $receivable->id, 'amount' => $settled, 'type' => $isReturn ? 'debit' : 'credit', 'subledger_type' => 'customer_company', 'subledger_id' => $receivable->source_id],
                 ];
             } else {
-                $lines = [
-                    ['accounting_account_id' => $cash->id, 'amount' => $amount, 'type' => $isReturn ? 'credit' : 'debit'],
-                    ['accounting_account_id' => $receivable->id, 'amount' => $settled, 'type' => $isReturn ? 'debit' : 'credit', 'subledger_type' => 'customer_company', 'subledger_id' => $receivable->source_id],
-                ];
+                $lines = [];
+                if ($amount > 0) {
+                    $lines[] = ['accounting_account_id' => $cash->id, 'amount' => $amount, 'type' => $isReturn ? 'credit' : 'debit'];
+                }
+                $lines[] = ['accounting_account_id' => $receivable->id, 'amount' => $settled, 'type' => $isReturn ? 'debit' : 'credit', 'subledger_type' => 'customer_company', 'subledger_id' => $receivable->source_id];
             }
             if ($vds > 0 && $payment->method !== 'advance') {
                 $vdsParent = $this->ledgers->control($businessId, '1400', 'advance', 'asset');

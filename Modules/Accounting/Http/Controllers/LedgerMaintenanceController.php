@@ -304,13 +304,15 @@ class LedgerMaintenanceController extends Controller
             if (! $model->transaction && (! $model->is_advance || empty($model->payment_for))) {
                 return 'Payment has no source invoice or advance contact.';
             }
-            if ($model->method !== 'advance' && strtolower((string) $model->method) !== 'cash' && empty($model->account_id)) {
+            $salesDeductionOnly = $model->transaction && $model->transaction->type === 'sell'
+                && (float) $model->amount <= 0 && ((float) $model->vds_amount + (float) $model->ait_amount) > 0;
+            if (! $salesDeductionOnly && $model->method !== 'advance' && strtolower((string) $model->method) !== 'cash' && empty($model->account_id)) {
                 return 'Payment account or payment type is unclear.';
             }
             if ((float) $model->amount < 0 || ((float) $model->amount + (float) $model->vds_amount + (float) $model->ait_amount) <= 0) {
                 return 'Payment amount is invalid or zero.';
             }
-            if ($model->method !== 'advance') {
+            if (! $salesDeductionOnly && $model->method !== 'advance') {
                 try {
                     (new AccountingLedgerResolver())->cashAccount($this->businessId(), $model->account_id, $model->method);
                 } catch (\Throwable $exception) {

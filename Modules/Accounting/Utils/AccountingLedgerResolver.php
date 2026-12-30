@@ -200,6 +200,26 @@ class AccountingLedgerResolver
         return $this->subledger($businessId, $parent, 'supplier', $contact->id, $this->supplierCompanyName($contact));
     }
 
+    /** Resolve the inventory asset used when receiving stock purchases. */
+    public function purchaseProductAccount($businessId)
+    {
+        foreach (['Inventory Asset', 'Inventory'] as $name) {
+            $matches = AccountingAccount::where('business_id', $businessId)
+                ->where('status', 'active')->where('is_control_ledger', false)
+                ->where('account_primary_type', 'asset')
+                ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)])
+                ->get();
+            if ($matches->count() > 1) {
+                throw new \DomainException('More than one active '.$name.' asset ledger exists; product posting is ambiguous.');
+            }
+            if ($matches->count() === 1) {
+                return $matches->first();
+            }
+        }
+
+        return $this->byCode($businessId, '5001');
+    }
+
     public function carrier($businessId, $shippingLineId)
     {
         $carrier = \App\ShippingLine::where('business_id', $businessId)->findOrFail($shippingLineId);

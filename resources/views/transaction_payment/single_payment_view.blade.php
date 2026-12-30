@@ -142,21 +142,31 @@
       <div class="row">
           <br>
           <div class="col-xs-6">
-            <strong>@lang('purchase.amount') :</strong>
+            <strong>{{ !empty($transaction) && $transaction->type === 'sell' ? 'Amount Received:' : __('purchase.amount').':' }}</strong>
             @format_currency($single_payment_line->amount)<br>
             @if(!empty($transaction) && $transaction->type === 'sell')
               <strong>VAT Deducted:</strong> @format_currency($single_payment_line->vds_amount ?? 0)<br>
               <strong>AIT Deducted:</strong> @format_currency($single_payment_line->ait_amount ?? 0)<br>
               @php
-                $paymentTotalSettled = (float) $single_payment_line->amount + (float) ($single_payment_line->vds_amount ?? 0) + (float) ($single_payment_line->ait_amount ?? 0);
-                $paymentRemaining = max((float) $transaction->final_total - (float) $transaction->payment_lines->sum(function ($line) { return (float) $line->amount + (float) ($line->vds_amount ?? 0) + (float) ($line->ait_amount ?? 0); }), 0);
+                $paymentSign = $single_payment_line->is_return ? -1 : 1;
+                $paymentTotalSettled = $paymentSign * ((float) $single_payment_line->amount + (float) ($single_payment_line->vds_amount ?? 0) + (float) ($single_payment_line->ait_amount ?? 0));
+                $paymentAllSettled = $transaction->payment_lines->sum(function ($line) { $sign = $line->is_return ? -1 : 1; return $sign * ((float) $line->amount + (float) ($line->vds_amount ?? 0) + (float) ($line->ait_amount ?? 0)); });
+                $paymentRemaining = max((float) $transaction->final_total - (float) $paymentAllSettled, 0);
               @endphp
               <strong>Total Settled:</strong> @format_currency($paymentTotalSettled)<br>
               <strong>Invoice Total:</strong> @format_currency($transaction->final_total)<br>
               <strong>Remaining Balance:</strong> @format_currency($paymentRemaining)<br>
             @endif
+            @php
+              $paymentMethodLabel = $payment_types[$single_payment_line->method] ?? '';
+              if ($single_payment_line->method === 'other' && (float) $single_payment_line->amount <= 0) {
+                $hasVatDeduction = (float) ($single_payment_line->vds_amount ?? 0) > 0;
+                $hasAitDeduction = (float) ($single_payment_line->ait_amount ?? 0) > 0;
+                $paymentMethodLabel = $hasVatDeduction && $hasAitDeduction ? 'VAT and AIT Deduction' : ($hasVatDeduction ? 'VAT Deduction' : ($hasAitDeduction ? 'AIT Deduction' : $paymentMethodLabel));
+              }
+            @endphp
             <strong>@lang('lang_v1.payment_method') :</strong>
-            {{ $payment_types[$single_payment_line->method] ?? '' }}<br>
+            {{ $paymentMethodLabel }}<br>
             @if($single_payment_line->method == "card")
               <strong>@lang('lang_v1.card_holder_name') :</strong>
               {{ $single_payment_line->card_holder_name }} <br>

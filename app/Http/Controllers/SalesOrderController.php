@@ -583,6 +583,8 @@ class SalesOrderController extends Controller
                 $invoice->save();
                 $this->transactionUtil->updateSalesOrderStatus([$order->id]);
             });
+            $updatedInvoice = Transaction::where('business_id', $businessId)->findOrFail($invoiceId);
+            event(new \App\Events\SellCreatedOrModified($updatedInvoice));
             return redirect()->route('sales-order.show', $id)->with('status', ['success' => 1, 'msg' => 'Delivery quantities recorded.']);
         } catch (ValidationException $e) {
             throw $e;

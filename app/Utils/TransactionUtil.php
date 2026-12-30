@@ -5329,7 +5329,7 @@ class TransactionUtil extends Util
                 'transactions.custom_field_6',
                 DB::raw('DATE_FORMAT(transactions.transaction_date, "%Y/%m/%d") as sale_date'),
                 DB::raw("CONCAT(COALESCE(u.surname, ''),' ',COALESCE(u.first_name, ''),' ',COALESCE(u.last_name,'')) as added_by"),
-                DB::raw('(SELECT SUM(IF(TP.is_return = 1,-1*TP.amount,TP.amount)) FROM transaction_payments AS TP WHERE
+                 DB::raw('(SELECT SUM(IF(TP.is_return = 1,-1*(TP.amount + COALESCE(TP.vds_amount, 0) + COALESCE(TP.ait_amount, 0)),TP.amount + COALESCE(TP.vds_amount, 0) + COALESCE(TP.ait_amount, 0))) FROM transaction_payments AS TP WHERE
                         TP.transaction_id=transactions.id) as total_paid'),
                 'bl.name as business_location',
                 DB::raw('COUNT(SR.id) as return_exists'),

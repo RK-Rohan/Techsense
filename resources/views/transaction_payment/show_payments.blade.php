@@ -166,6 +166,26 @@
                     </div>
                 </div>
             @endif
+            @if($transaction->type === 'sell')
+                @php
+                    $salesAmountReceived = $payments->sum(function ($payment) { return $payment->is_return ? -(float) $payment->amount : (float) $payment->amount; });
+                    $salesVatDeducted = $payments->sum(function ($payment) { return $payment->is_return ? -(float) ($payment->vds_amount ?? 0) : (float) ($payment->vds_amount ?? 0); });
+                    $salesAitDeducted = $payments->sum(function ($payment) { return $payment->is_return ? -(float) ($payment->ait_amount ?? 0) : (float) ($payment->ait_amount ?? 0); });
+                    $salesTotalSettled = $salesAmountReceived + $salesVatDeducted + $salesAitDeducted;
+                @endphp
+                <div class="row">
+                    <div class="col-md-12">
+                        <div class="alert alert-info">
+                            <strong>Amount Received:</strong> @format_currency($salesAmountReceived)
+                            &nbsp; <strong>VAT Deducted:</strong> @format_currency($salesVatDeducted)
+                            &nbsp; <strong>AIT Deducted:</strong> @format_currency($salesAitDeducted)
+                            &nbsp; <strong>Total Settled:</strong> @format_currency($salesTotalSettled)
+                            &nbsp; <strong>Invoice Total:</strong> @format_currency($transaction->final_total)
+                            &nbsp; <strong>Remaining Balance:</strong> @format_currency(max((float) $transaction->final_total - $salesTotalSettled, 0))
+                        </div>
+                    </div>
+                </div>
+            @endif
             <div class="row">
                 <div class="col-md-12">
                     <div class="table-responsive">
@@ -173,7 +193,12 @@
                         <tr>
                           <th>@lang('messages.date')</th>
                           <th>@lang('purchase.ref_no')</th>
-                          <th>@lang('purchase.amount')</th>
+                          <th>{{ $transaction->type === 'sell' ? 'Amount Received' : __('purchase.amount') }}</th>
+                          @if($transaction->type === 'sell')
+                            <th>VAT Deducted</th>
+                            <th>AIT Deducted</th>
+                            <th>Total Settled</th>
+                          @endif
                           <th>@lang('purchase.payment_method')</th>
                           <th>@lang('purchase.payment_note')</th>
                           @if($accounts_enabled)
@@ -186,7 +211,20 @@
                               <td>{{ @format_datetime($payment->paid_on) }}</td>
                               <td>{{ $payment->payment_ref_no }}</td>
                               <td><span class="display_currency" data-currency_symbol="true">{{ $payment->amount }}</span></td>
-                              <td>{{ $payment_types[$payment->method] ?? '' }}</td>
+                              @if($transaction->type === 'sell')
+                                <td><span class="display_currency" data-currency_symbol="true">{{ $payment->vds_amount ?? 0 }}</span></td>
+                                <td><span class="display_currency" data-currency_symbol="true">{{ $payment->ait_amount ?? 0 }}</span></td>
+                                <td><span class="display_currency" data-currency_symbol="true">{{ (float) $payment->amount + (float) ($payment->vds_amount ?? 0) + (float) ($payment->ait_amount ?? 0) }}</span></td>
+                              @endif
+                              <td>
+                                @if($payment->method === 'other' && (float) $payment->amount <= 0 && ((float) ($payment->vds_amount ?? 0) + (float) ($payment->ait_amount ?? 0)) > 0)
+                                  {{ (float) ($payment->vds_amount ?? 0) > 0 && (float) ($payment->ait_amount ?? 0) > 0 ? 'VAT and AIT Deduction' : ((float) ($payment->vds_amount ?? 0) > 0 ? 'VAT Deduction' : 'AIT Deduction') }}
+                                @elseif($payment->method === 'other' && !empty($payment->payment_account->name))
+                                  Other — {{ $payment->payment_account->name }}
+                                @else
+                                  {{ $payment_types[$payment->method] ?? '' }}
+                                @endif
+                              </td>
                               <td>@if(!empty($payment->gateway)){{$payment->gateway}} - @endif {{ $payment->note }}</td>
                               @if($accounts_enabled)
                                 <td>{{$payment->payment_account->name ?? ''}}</td>
@@ -221,7 +259,7 @@
                             </tr>
                         @empty
                             <tr class="text-center">
-                              <td colspan="6">@lang('purchase.no_records_found')</td>
+                              <td colspan="{{ $transaction->type === 'sell' ? 10 : 7 }}">@lang('purchase.no_records_found')</td>
                             </tr>
                         @endforelse
                         </table>

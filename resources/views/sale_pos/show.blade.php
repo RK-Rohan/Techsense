@@ -230,16 +230,19 @@
               <th>#</th>
               <th>{{ __('messages.date') }}</th>
               <th>{{ __('purchase.ref_no') }}</th>
-              <th>{{ __('sale.amount') }}</th>
+              <th>Amount Received</th>
+              <th>VAT Deducted</th>
+              <th>AIT Deducted</th>
+              <th>Total Settled</th>
               <th>{{ __('sale.payment_mode') }}</th>
               <th>{{ __('sale.payment_note') }}</th>
             </tr>
             @foreach($sell->payment_lines as $payment_line)
               @php
                 if($payment_line->is_return == 1){
-                  $total_paid -= $payment_line->amount;
+                  $total_paid -= $payment_line->amount + (float) ($payment_line->vds_amount ?? 0) + (float) ($payment_line->ait_amount ?? 0);
                 } else {
-                  $total_paid += $payment_line->amount;
+                  $total_paid += $payment_line->amount + (float) ($payment_line->vds_amount ?? 0) + (float) ($payment_line->ait_amount ?? 0);
                 }
               @endphp
               <tr>
@@ -247,8 +250,15 @@
                 <td>{{ @format_date($payment_line->paid_on) }}</td>
                 <td>{{ $payment_line->payment_ref_no }}</td>
                 <td><span class="display_currency" data-currency_symbol="true">{{ $payment_line->amount }}</span></td>
+                <td><span class="display_currency" data-currency_symbol="true">{{ $payment_line->vds_amount ?? 0 }}</span></td>
+                <td><span class="display_currency" data-currency_symbol="true">{{ $payment_line->ait_amount ?? 0 }}</span></td>
+                <td><span class="display_currency" data-currency_symbol="true">{{ (float) $payment_line->amount + (float) ($payment_line->vds_amount ?? 0) + (float) ($payment_line->ait_amount ?? 0) }}</span></td>
                 <td>
-                  {{ $payment_types[$payment_line->method] ?? $payment_line->method }}
+                  @if($payment_line->method === 'other' && (float) $payment_line->amount <= 0 && ((float) ($payment_line->vds_amount ?? 0) + (float) ($payment_line->ait_amount ?? 0)) > 0)
+                    {{ (float) ($payment_line->vds_amount ?? 0) > 0 && (float) ($payment_line->ait_amount ?? 0) > 0 ? 'VAT and AIT Deduction' : ((float) ($payment_line->vds_amount ?? 0) > 0 ? 'VAT Deduction' : 'AIT Deduction') }}
+                  @else
+                    {{ $payment_types[$payment_line->method] ?? $payment_line->method }}
+                  @endif
                   @if($payment_line->is_return == 1)
                     <br/>
                     ( {{ __('lang_v1.change_return') }} )
@@ -407,7 +417,7 @@
                 @php
                   $total_paid = (string) $total_paid;
                 @endphp
-                <span class="display_currency pull-right" data-currency_symbol="true" >{{ $sell->final_total - $total_paid }}</span></td>
+                <span class="display_currency pull-right" data-currency_symbol="true" >{{ max((float) $sell->final_total - (float) $total_paid, 0) }}</span></td>
             </tr>
             @endif
           </table>
