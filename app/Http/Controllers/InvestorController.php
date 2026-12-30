@@ -74,6 +74,9 @@ class InvestorController extends Controller
         ]);
 
         $inv = Investor::create($data);
+        (new \Modules\Accounting\Utils\AccountingLedgerResolver())->investor(
+            $request->session()->get('user.business_id'), $inv->id
+        );
         return response()->json(['success' => true, 'msg' => 'Investor added', 'data' => $inv]);
     }
 
@@ -89,6 +92,9 @@ class InvestorController extends Controller
             'emergency_contact_number' => 'nullable|string|max:50',
         ]);
         $inv->update($data);
+        (new \Modules\Accounting\Utils\AccountingLedgerResolver())->investor(
+            $request->session()->get('user.business_id'), $inv->id
+        );
         return response()->json(['success' => true, 'msg' => 'Investor updated', 'data' => $inv]);
     }
 
@@ -191,6 +197,7 @@ class InvestorController extends Controller
             $user_id = $request->session()->get('user.id');
 
             $investor = Investor::create($data);
+            (new \Modules\Accounting\Utils\AccountingLedgerResolver())->investor($business_id, $investor->id);
 
             // If received_account_id provided and amount > 0, create account transaction (credit = deposit)
             if (!empty($data['received_account_id']) && !empty($data['invest_amount'])) {

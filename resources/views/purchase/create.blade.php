@@ -191,12 +191,8 @@
 			<div class="col-sm-3">
 				<div class="form-group">
 					{!! Form::label('shipping_line_id', __('lang_v1.shipping_line') . ':') !!}
-					<div class="input-group">
-						{!! Form::select('shipping_line_ids[]', $shipping_lines, !empty($selected_purchase_order) ? (($selected_purchase_order->shipping_line_ids ?? []) ?: (!empty($selected_purchase_order->shipping_line_id) ? [$selected_purchase_order->shipping_line_id] : [])) : [], ['class' => 'form-control select2', 'multiple' => true, 'id' => 'shipping_line_id', 'style' => 'width:100%']); !!}
-						<span class="input-group-btn">
-							<button type="button" class="btn btn-default bg-white btn-flat" id="add_shipping_line" title="@lang('lang_v1.add_shipping_line')"><i class="fa fa-plus-circle text-primary fa-lg"></i></button>
-						</span>
-					</div>
+					{!! Form::select('shipping_line_ids[]', $shipping_lines, !empty($selected_purchase_order) ? (($selected_purchase_order->shipping_line_ids ?? []) ?: (!empty($selected_purchase_order->shipping_line_id) ? [$selected_purchase_order->shipping_line_id] : [])) : [], ['class' => 'form-control select2', 'multiple' => true, 'id' => 'shipping_line_id', 'style' => 'width:100%']); !!}
+					<a href="{{ route('shipping-lines.master') }}" target="_blank">Manage shipping company master</a>
 				</div>
 			</div>
 			@php
@@ -791,37 +787,6 @@
 						return;
 					}
 					append_purchase_lines(data.html, row_count);
-				},
-			});
-		});
-
-		//Adds a shipping line without leaving the purchase form.
-		$(document).on('click', '#add_shipping_line', function() {
-			var name = window.prompt("{{ __('lang_v1.shipping_line_name') }}");
-			if (name === null) {
-				return;
-			}
-			name = $.trim(name);
-			if (!name) {
-				return;
-			}
-
-			$.ajax({
-				method: 'POST',
-				url: '/shipping-lines',
-				data: { name: name },
-				dataType: 'json',
-				success: function(result) {
-					if (result.success) {
-						var select = $('#shipping_line_id');
-						if (!select.find('option[value="' + result.id + '"]').length) {
-							select.append(new Option(result.name, result.id, false, false));
-						}
-						select.val(result.id).trigger('change');
-						toastr.success(result.msg);
-					} else {
-						toastr.error(result.msg);
-					}
 				},
 			});
 		});

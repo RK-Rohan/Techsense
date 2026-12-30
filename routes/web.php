@@ -559,6 +559,10 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
     Route::get('get-purchase-order-lines/{purchase_order_id}', [PurchaseController::class, 'getPurchaseOrderLines']);
     Route::get('get-quotation-lines/{quotation_id}', [PurchaseController::class, 'getQuotationLines']);
     Route::post('shipping-lines', [\App\Http\Controllers\ShippingLineController::class, 'store']);
+    Route::get('shipping-lines/master', [\App\Http\Controllers\ShippingLineController::class, 'masterIndex'])->name('shipping-lines.master');
+    Route::post('shipping-lines/master', [\App\Http\Controllers\ShippingLineController::class, 'masterStore'])->name('shipping-lines.master.store');
+    Route::post('shipping-lines/{id}/aliases', [\App\Http\Controllers\ShippingLineController::class, 'addAlias'])->name('shipping-lines.aliases.store');
+    Route::post('shipping-lines/{id}/merge', [\App\Http\Controllers\ShippingLineController::class, 'merge'])->name('shipping-lines.merge');
     Route::get('edit-purchase-orders/{id}/status', [PurchaseOrderController::class, 'getEditPurchaseOrderStatus']);
     Route::put('update-purchase-orders/{id}/status', [PurchaseOrderController::class, 'postEditPurchaseOrderStatus']);
     Route::resource('sales-order', SalesOrderController::class)->only(['index']);

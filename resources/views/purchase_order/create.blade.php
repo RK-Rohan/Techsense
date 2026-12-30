@@ -153,6 +153,7 @@
 			<div class="form-group">
 				{!! Form::label('shipping_line_id', __('lang_v1.shipping_line') . ':') !!}
 				{!! Form::select('shipping_line_ids[]', $shipping_lines, null, ['class' => 'form-control select2', 'multiple' => true, 'id' => 'shipping_line_id', 'style' => 'width:100%']); !!}
+				<a href="{{ route('shipping-lines.master') }}" target="_blank">Manage shipping company master</a>
 			</div>
 		</div>
 		@if($client_po_field_index)

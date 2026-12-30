@@ -759,8 +759,12 @@ class ContactController extends Controller
             $output = $this->contactUtil->createNewContact($input);
 
             $this->syncContactPersons($output['data'], $request->input('contact_persons', []));
+            $ledgerResolver = new \Modules\Accounting\Utils\AccountingLedgerResolver();
             if (in_array($output['data']->type, ['customer', 'both'], true)) {
-                (new \Modules\Accounting\Utils\AccountingLedgerResolver())->customer($business_id, $output['data']->id);
+                $ledgerResolver->customer($business_id, $output['data']->id);
+            }
+            if (in_array($output['data']->type, ['supplier', 'both'], true)) {
+                $ledgerResolver->supplier($business_id, $output['data']->id);
             }
 
             event(new ContactCreatedOrModified($input, 'added'));
@@ -995,8 +999,12 @@ class ContactController extends Controller
                 $output = $this->contactUtil->updateContact($input, $id, $business_id);
 
                 $this->syncContactPersons($output['data'], $request->input('contact_persons', []));
+                $ledgerResolver = new \Modules\Accounting\Utils\AccountingLedgerResolver();
                 if (in_array($output['data']->type, ['customer', 'both'], true)) {
-                    (new \Modules\Accounting\Utils\AccountingLedgerResolver())->customer($business_id, $output['data']->id);
+                    $ledgerResolver->customer($business_id, $output['data']->id);
+                }
+                if (in_array($output['data']->type, ['supplier', 'both'], true)) {
+                    $ledgerResolver->supplier($business_id, $output['data']->id);
                 }
 
                 event(new ContactCreatedOrModified($output['data'], 'updated'));

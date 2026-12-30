@@ -14,6 +14,13 @@
     <h1 class="tw-text-xl md:tw-text-3xl tw-font-bold tw-text-black">@lang( 'accounting::lang.chart_of_accounts' )</h1>
 </section>
 <section class="content">
+    @foreach(($ledger_warnings ?? []) as $warning)
+        <div class="alert alert-warning">
+            Posting code series for <strong>{{ $warning['ledger'] }}</strong> is nearly exhausted.
+            Next code: <strong>{{ $warning['next_code'] ?? 'none available' }}</strong>;
+            remaining: {{ $warning['remaining'] }}. Contact an administrator before creating more ledgers.
+        </div>
+    @endforeach
     <div class="row mb-12">
         <div class="col-md-12">
             <div class="btn-group btn-group-toggle" data-toggle="buttons">

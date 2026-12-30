@@ -17,6 +17,7 @@
                 <ul class="nav navbar-nav">
                     @if(auth()->user()->can('accounting.manage_accounts'))
                         <li @if(request()->segment(2) == 'chart-of-accounts') class="active" @endif><a href="{{action([\Modules\Accounting\Http\Controllers\CoaController::class, 'index'])}}">@lang('accounting::lang.chart_of_accounts')</a></li>
+                        <li @if(request()->segment(2) == 'ledger-maintenance') class="active" @endif><a href="{{ route('accounting.ledger-maintenance') }}">Ledgers & Bulk Mapping</a></li>
                     @endif
                     
                     @if(auth()->user()->can('accounting.view_journal'))

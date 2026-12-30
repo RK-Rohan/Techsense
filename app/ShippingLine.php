@@ -20,4 +20,9 @@ class ShippingLine extends Model
             ->orderBy('name')
             ->pluck('name', 'id');
     }
+
+    public function aliases()
+    {
+        return $this->hasMany(\App\Models\ShippingLineAlias::class, 'shipping_line_id');
+    }
 }

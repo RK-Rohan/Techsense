@@ -12,6 +12,13 @@
 */
 
 Route::middleware('web', 'SetSessionData', 'auth', 'language', 'timezone', 'AdminSidebarMenu')->prefix('accounting')->group(function () {
+    Route::get('ledger-maintenance', [\Modules\Accounting\Http\Controllers\LedgerMaintenanceController::class, 'index'])->name('accounting.ledger-maintenance');
+    Route::post('ledger-maintenance/preview', [\Modules\Accounting\Http\Controllers\LedgerMaintenanceController::class, 'previewLedgers'])->name('accounting.ledger-maintenance.preview');
+    Route::post('ledger-maintenance/create', [\Modules\Accounting\Http\Controllers\LedgerMaintenanceController::class, 'createLedgers'])->name('accounting.ledger-maintenance.create');
+    Route::post('bulk-map/preview', [\Modules\Accounting\Http\Controllers\LedgerMaintenanceController::class, 'previewMappings'])->name('accounting.bulk-map.preview');
+    Route::post('bulk-map/run', [\Modules\Accounting\Http\Controllers\LedgerMaintenanceController::class, 'runMappings'])->name('accounting.bulk-map.run');
+    Route::post('ledger-maintenance/merge', [\Modules\Accounting\Http\Controllers\LedgerMaintenanceController::class, 'mergeLedgers'])->name('accounting.ledger-maintenance.merge');
+
     Route::get('dashboard', [\Modules\Accounting\Http\Controllers\AccountingController::class, 'dashboard']);
 
     Route::get('accounts-dropdown', [\Modules\Accounting\Http\Controllers\AccountingController::class, 'AccountsDropdown'])->name('accounts-dropdown');

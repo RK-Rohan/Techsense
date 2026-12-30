@@ -46,6 +46,7 @@ class CoaController extends Controller
         }
 
         $account_types = AccountingAccountType::accounting_primary_type($business_id);
+        $ledger_warnings = (new \Modules\Accounting\Utils\AccountingLedgerResolver())->seriesWarnings($business_id);
 
         $has_accrual_chart = AccountingAccountType::where('business_id', $business_id)->whereNotNull('chart_code')->exists();
 
@@ -111,7 +112,7 @@ class CoaController extends Controller
             }
         }
 
-        return view('accounting::chart_of_accounts.index')->with(compact('account_types', 'has_accrual_chart'));
+        return view('accounting::chart_of_accounts.index')->with(compact('account_types', 'has_accrual_chart', 'ledger_warnings'));
     }
 
     public function importAccrualChart()
