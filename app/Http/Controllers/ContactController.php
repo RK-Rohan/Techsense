@@ -16,6 +16,7 @@ use App\Utils\ModuleUtil;
 use App\Utils\NotificationUtil;
 use App\Utils\TransactionUtil;
 use App\Utils\Util;
+use App\Services\ContactMergeService;
 use DB;
 use Excel;
 use Illuminate\Http\Request;
@@ -752,6 +753,11 @@ class ContactController extends Controller
             $input['business_id'] = $business_id;
             $input['created_by'] = $request->session()->get('user.id');
 
+            $duplicate = (new ContactMergeService())->findDuplicate($business_id, $input);
+            if ($duplicate) {
+                return ['success' => false, 'msg' => 'A matching company already exists as '.$duplicate->contact_id.'. Use Merge duplicates to keep one contact.'];
+            }
+
             $input['credit_limit'] = $request->input('credit_limit') != '' ? $this->commonUtil->num_uf($request->input('credit_limit')) : null;
             $input['opening_balance'] = $this->commonUtil->num_uf($request->input('opening_balance'));
 
@@ -989,6 +995,11 @@ class ContactController extends Controller
                 $input['credit_limit'] = $request->input('credit_limit') != '' ? $this->commonUtil->num_uf($request->input('credit_limit')) : null;
 
                 $business_id = $request->session()->get('user.business_id');
+
+                $duplicate = (new ContactMergeService())->findDuplicate($business_id, $input, $id);
+                if ($duplicate) {
+                    return ['success' => false, 'msg' => 'A matching company already exists as '.$duplicate->contact_id.'. Use Merge duplicates to keep one contact.'];
+                }
 
                 $input['opening_balance'] = $this->commonUtil->num_uf($request->input('opening_balance'));
 

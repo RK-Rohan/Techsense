@@ -101,6 +101,9 @@
         @if(auth()->user()->can('supplier.create') || auth()->user()->can('customer.create') || auth()->user()->can('supplier.view_own') || auth()->user()->can('customer.view_own'))
             @slot('tool')
                 <div class="box-tools">
+                    @if(auth()->user()->can($type.'.update') && auth()->user()->can('accounting.manage_accounts'))
+                        <a class="btn btn-default" href="{{ route('contacts.merge', ['type' => $type]) }}"><i class="fa fa-code-branch"></i> Merge duplicates</a>
+                    @endif
                     <button type="button" class="btn btn-block btn-primary btn-modal" 
                     data-href="{{action([\App\Http\Controllers\ContactController::class, 'create'], ['type' => $type])}}" 
                     data-container=".contact_modal">

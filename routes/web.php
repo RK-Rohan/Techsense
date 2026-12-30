@@ -210,6 +210,10 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
     Route::post('/contacts/check-contacts-id', [ContactController::class, 'checkContactId']);
     Route::get('/contacts/customers', [ContactController::class, 'getCustomers']);
     Route::get('/contacts/{contact}/people', [ContactController::class, 'getContactPersons']);
+    Route::get('/contacts/merge', [\App\Http\Controllers\ContactMergeController::class, 'index'])->name('contacts.merge');
+    Route::post('/contacts/merge/preview', [\App\Http\Controllers\ContactMergeController::class, 'preview'])->name('contacts.merge.preview');
+    Route::post('/contacts/merge/execute', [\App\Http\Controllers\ContactMergeController::class, 'merge'])->name('contacts.merge.execute');
+    Route::get('/contacts/merge/{id}/backup', [\App\Http\Controllers\ContactMergeController::class, 'backup'])->name('contacts.merge.backup');
     Route::get('/contacts/agents', [ContactController::class, 'agentList']);
     Route::post('/contacts/agents/store', [ContactController::class, 'agentStore']);
     Route::resource('contacts', ContactController::class);
