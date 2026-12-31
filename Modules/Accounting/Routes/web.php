@@ -46,6 +46,8 @@ Route::middleware('web', 'SetSessionData', 'auth', 'language', 'timezone', 'Admi
     Route::get('reports', [\Modules\Accounting\Http\Controllers\ReportController::class, 'index']);
     Route::get('reports/transaction-mapping-export', [\Modules\Accounting\Http\Controllers\ReportController::class, 'transactionMappingExport'])->name('accounting.transaction_mapping_export');
     Route::get('reports/trial-balance', [\Modules\Accounting\Http\Controllers\ReportController::class, 'trialBalance'])->name('accounting.trialBalance');
+    Route::get('reports/trial-balance/accounts/{account}/transactions', [\Modules\Accounting\Http\Controllers\ReportController::class, 'trialBalanceTransactions'])->name('accounting.trialBalance.transactions');
+    Route::get('reports/trial-balance/preview/{kind}/{id}', [\Modules\Accounting\Http\Controllers\ReportController::class, 'trialBalancePreview'])->name('accounting.trialBalance.preview');
     Route::get('reports/balance-sheet', [\Modules\Accounting\Http\Controllers\ReportController::class, 'balanceSheet'])->name('accounting.balanceSheet');
     Route::get('reports/account-receivable-ageing-report',
     [\Modules\Accounting\Http\Controllers\ReportController::class, 'accountReceivableAgeingReport'])->name('accounting.account_receivable_ageing_report');

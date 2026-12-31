@@ -1,0 +1,7 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>body{font-family:DejaVu Sans,sans-serif;font-size:10px;color:#222}h2{margin:0 0 6px}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #aaa;padding:5px}th{background:#e8eef5;text-align:left}.num{text-align:right;white-space:nowrap}.summary{margin-top:10px;padding:8px;border:1px solid #aaa}</style></head>
+<body>
+<h2>Trial Balance</h2><div>Period: {{ $start_date }} to {{ $end_date }}</div>
+<div class="summary">Opening D {{ number_format($summary['opening_debit'], 2) }} / C {{ number_format($summary['opening_credit'], 2) }} · Period D {{ number_format($summary['period_debit'], 2) }} / C {{ number_format($summary['period_credit'], 2) }} · Closing D {{ number_format($summary['closing_debit'], 2) }} / C {{ number_format($summary['closing_credit'], 2) }} · {{ $summary['balanced'] ? 'Balanced' : 'Unbalanced' }} · Difference {{ number_format($summary['difference'], 2) }}</div>
+<table><thead><tr><th>Account Code</th><th>Account Name</th><th>Opening (D+ / C−)</th><th class="num">Debit</th><th class="num">Credit</th><th>Closing (D+ / C−)</th></tr></thead><tbody>@foreach($rows as $row)@php($indent = strlen($row[1]) - strlen(ltrim($row[1])))<tr><td>{{ $row[0] }}</td><td style="padding-left:{{ 5 + ($indent * 5) }}px">{{ trim($row[1]) }}</td><td>{{ number_format($row[2], 2) }}</td><td class="num">{{ number_format($row[3], 2) }}</td><td class="num">{{ number_format($row[4], 2) }}</td><td>{{ number_format($row[5], 2) }}</td></tr>@endforeach</tbody></table>
+</body></html>
