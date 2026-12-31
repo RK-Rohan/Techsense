@@ -784,6 +784,9 @@ function get_purchase_entry_row(product_id, variation_id) {
         if ($('#is_purchase_order').length) {
             data.is_purchase_order = true;
         }
+        if ($('#is_purchase_order_edit').length) {
+            data.is_purchase_order_edit = true;
+        }
         $.ajax({
             method: 'POST',
             url: '/purchases/get_purchase_entry_row',

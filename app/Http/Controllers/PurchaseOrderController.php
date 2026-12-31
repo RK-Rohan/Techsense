@@ -393,6 +393,7 @@ class PurchaseOrderController extends Controller
                     $sales_order_purchase_items[] = [
                         'product_id' => (int) $sales_order_line->product_id,
                         'variation_id' => (int) $sales_order_line->variation_id,
+                        'sales_order_line_id' => (int) $sales_order_line->id,
                         'quantity' => $remaining_quantity,
                     ];
                 }
@@ -857,6 +858,7 @@ class PurchaseOrderController extends Controller
         }
 
         $business_id = $request->session()->get('user.business_id');
+        $enable_product_editing = $request->session()->get('business.enable_editing_product_from_purchase');
         $query = Transaction::where('business_id', $business_id)->where('type', 'purchase_order');
         if (! auth()->user()->can('purchase_order.view_all') && auth()->user()->can('purchase_order.view_own')) {
             $query->where('created_by', $request->session()->get('user.id'));
@@ -959,7 +961,7 @@ class PurchaseOrderController extends Controller
 
             $purchases = $request->input('purchases');
 
-            $delete_purchase_lines = $this->productUtil->createOrUpdatePurchaseLines($transaction, $purchases, $currency_details, false);
+            $delete_purchase_lines = $this->productUtil->createOrUpdatePurchaseLines($transaction, $purchases, $currency_details, $enable_product_editing);
 
             $this->transactionUtil->updatePurchaseOrderStatus([$transaction->id]);
 

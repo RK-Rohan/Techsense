@@ -1349,6 +1349,20 @@ class PurchaseController extends Controller
             $business_id = request()->session()->get('user.business_id');
             $location_id = $request->input('location_id');
             $is_purchase_order = $request->has('is_purchase_order');
+            $is_purchase_order_edit = $request->has('is_purchase_order_edit');
+            $sales_order_line = null;
+            if ($is_purchase_order && $request->filled('sales_order_id') && $request->filled('sales_order_line_id')) {
+                $sales_order = Transaction::where('business_id', $business_id)
+                    ->where('type', 'sales_order')
+                    ->where('receipt_fulfillment_enabled', 1)
+                    ->findOrFail($request->input('sales_order_id'));
+                $sales_order_line = TransactionSellLine::where('transaction_id', $sales_order->id)
+                    ->where('id', $request->input('sales_order_line_id'))
+                    ->where('product_id', $product_id)
+                    ->where('variation_id', $variation_id)
+                    ->whereNull('parent_sell_line_id')
+                    ->firstOrFail();
+            }
             $supplier_id = $request->input('supplier_id');
 
             $hide_tax = 'hide';
@@ -1395,6 +1409,8 @@ class PurchaseController extends Controller
                         'hide_tax',
                         'sub_units',
                         'is_purchase_order',
+                        'is_purchase_order_edit',
+                        'sales_order_line',
                         'last_purchase_line'
                     ));
             }

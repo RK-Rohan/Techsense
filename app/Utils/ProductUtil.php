@@ -1301,7 +1301,7 @@ class ProductUtil extends Util
             $updated_purchase_lines[] = $purchase_line;
 
             //Edit product price
-            if ($enable_product_editing == 1 && $transaction->type == 'purchase') {
+            if ($enable_product_editing == 1 && ($transaction->type == 'purchase' || ($transaction->type == 'purchase_order' && isset($data['default_sell_price'])))) {
                 if (isset($data['default_sell_price'])) {
                     $variation_data['sell_price_inc_tax'] = ($this->num_uf($data['default_sell_price'], $currency_details)) / $multiplier;
                 }

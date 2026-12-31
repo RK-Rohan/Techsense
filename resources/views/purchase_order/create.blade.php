@@ -616,6 +616,8 @@
 					data: {
 						product_id: item.product_id,
 						variation_id: item.variation_id,
+							sales_order_id: $('input[name="sales_order_id"]').val(),
+							sales_order_line_id: item.sales_order_line_id,
 						location_id: $('#location_id').val(),
 						supplier_id: $('#supplier_id').val(),
 						row_count: rowCount,

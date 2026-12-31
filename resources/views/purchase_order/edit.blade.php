@@ -29,6 +29,7 @@
     $currency_precision = session('business.currency_precision', 2);
   @endphp
   <input type="hidden" id="is_purchase_order">
+  <input type="hidden" id="is_purchase_order_edit" value="1">
   <input type="hidden" id="purchase_id" value="{{ $purchase->id }}">
 
     @component('components.widget', ['class' => 'box-primary'])
