@@ -59,7 +59,6 @@
     $custom_labels = json_decode(session('business.custom_labels'), true);
     $custom_field_1_label = $custom_labels['purchase']['custom_field_1'] ?? __('lang_v1.custom_field', ['number' => 1]);
     $custom_field_2_label = $custom_labels['purchase']['custom_field_2'] ?? __('lang_v1.custom_field', ['number' => 2]);
-    $sales_invoice_label = $custom_labels['purchase']['custom_field_3'] ?? 'Sales Invoice';
 @endphp
         <table class="table table-bordered table-striped ajax_view" id="purchase_order_table" style="width: 100%;">
             <thead>
@@ -68,7 +67,7 @@
                     <th>@lang('messages.date')</th>
                     <th>Time</th>
                     <th>Supplier PO</th>
-                    <th>{{ $sales_invoice_label }}</th>
+                    <th>Sales Order</th>
                     <th>{{ $custom_field_1_label }}</th>
                     <th>{{ $custom_field_2_label }}</th>
                     <th>Client PO Amount</th>
@@ -143,10 +142,10 @@
             },
             columns: [
                 { data: 'action', name: 'action', orderable: false, searchable: false },
-                { data: 'transaction_date', name: 'transaction_date' },
+                { data: 'transaction_date', name: 'transactions.transaction_date' },
                 { data: 'transaction_time', name: 'transactions.transaction_date', searchable: false },
                 { data: 'ref_no', name: 'transactions.ref_no' },
-                { data: 'custom_field_3', name: 'transactions.custom_field_3' },
+                { data: 'sales_order_number', name: 'sales_order_number', defaultContent: '', searchable: false },
                 { data: 'custom_field_1', name: 'transactions.custom_field_1' },
                 { data: 'custom_field_2', name: 'transactions.custom_field_2' },
                 { data: 'client_po_amount', name: 'client_po_amount', searchable: false },

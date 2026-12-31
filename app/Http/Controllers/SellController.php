@@ -103,6 +103,22 @@ class SellController extends Controller
             $sale_type = !empty(request()->input('sale_type')) ? request()->input('sale_type') : 'sell';
 
             $sells = $this->transactionUtil->getListSells($business_id, $sale_type);
+            $sells->selectRaw(<<<'SQL'
+                COALESCE(
+                    (SELECT so.invoice_no FROM transactions AS so
+                     WHERE so.id = transactions.parent_transaction_id
+                       AND so.business_id = transactions.business_id AND so.type = 'sales_order'),
+                    CASE WHEN JSON_VALID(transactions.sales_order_ids) THEN
+                        CASE WHEN JSON_LENGTH(transactions.sales_order_ids) > 0 THEN
+                            (SELECT GROUP_CONCAT(DISTINCT so.invoice_no ORDER BY so.invoice_no SEPARATOR ', ')
+                             FROM transactions AS so
+                             WHERE so.business_id = transactions.business_id AND so.type = 'sales_order'
+                               AND (JSON_CONTAINS(transactions.sales_order_ids, CAST(so.id AS CHAR))
+                                 OR JSON_CONTAINS(transactions.sales_order_ids, JSON_QUOTE(CAST(so.id AS CHAR)))))
+                        END
+                    END
+                ) AS sales_order_number
+                SQL);
 
             $permitted_locations = auth()->user()->permitted_locations();
             if ($permitted_locations != 'all') {

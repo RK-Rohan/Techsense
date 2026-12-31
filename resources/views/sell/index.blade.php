@@ -43,6 +43,7 @@
                         <th>@lang('messages.date')</th>
                         <th>Time</th>
                         <th>@lang('sale.invoice_no')</th>
+                        <th>Sales Order</th>
                         <th>Business Name</th>
                         <th>{{ $custom_labels['sell']['custom_field_2'] ?? 'Contact To' }}</th>
                         <th>Contact Number</th>
@@ -76,7 +77,7 @@
                 <tbody></tbody>
                 <tfoot>
                     <tr class="bg-gray font-17 footer-total text-center">
-                        <td colspan="8"><strong>@lang('sale.total'):</strong></td>
+                        <td colspan="9"><strong>@lang('sale.total'):</strong></td>
                         <td class="footer_payment_status_count"></td>
                         <td></td>
                         <td class="footer_sale_total"></td>
@@ -246,6 +247,7 @@ $(document).ready( function(){
             { data: 'transaction_date', name: 'transaction_date'  },
             { data: 'transaction_time', name: 'transaction_date', searchable: false },
             { data: 'invoice_no', name: 'invoice_no'},
+            { data: 'sales_order_number', name: 'sales_order_number', defaultContent: '', searchable: false },
             { data: 'company_name', name: 'contacts.supplier_business_name'},
             { data: 'custom_field_2', name: 'transactions.custom_field_2'},
             { data: 'contact_person_mobile', name: 'contact_person_mobile', orderable: false, searchable: false},

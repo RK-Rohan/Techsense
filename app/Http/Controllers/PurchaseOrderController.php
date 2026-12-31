@@ -99,6 +99,12 @@ class PurchaseOrderController extends Controller
                         'BS.id'
                     )
                     ->leftJoin('purchase_lines as pl', 'transactions.id', '=', 'pl.transaction_id')
+                    ->leftJoin('transaction_sell_lines as so_line', 'pl.sales_order_line_id', '=', 'so_line.id')
+                    ->leftJoin('transactions as sales_order', function ($join) {
+                        $join->on('sales_order.id', '=', 'so_line.transaction_id')
+                            ->on('sales_order.business_id', '=', 'transactions.business_id')
+                            ->where('sales_order.type', '=', 'sales_order');
+                    })
                     ->leftJoin('users as u', 'transactions.created_by', '=', 'u.id')
                     ->where('transactions.business_id', $business_id)
                     ->where('transactions.type', 'purchase_order')
@@ -107,6 +113,7 @@ class PurchaseOrderController extends Controller
                         'transactions.document',
                         'transactions.transaction_date',
                         'transactions.ref_no',
+                        DB::raw("GROUP_CONCAT(DISTINCT sales_order.invoice_no ORDER BY sales_order.invoice_no SEPARATOR ', ') as sales_order_number"),
                         'transactions.custom_field_1',
                         'transactions.custom_field_2',
                         'transactions.custom_field_3',
