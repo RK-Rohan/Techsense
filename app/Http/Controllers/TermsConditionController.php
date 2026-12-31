@@ -43,11 +43,16 @@ class TermsConditionController extends Controller
 
          return Datatables::of($data)
             ->addColumn('action', function ($row) {
-               return '
+               $actions = '
                 <button data-href="' . action([\App\Http\Controllers\TermsConditionController::class, 'edit'], [$row->id]) . '" 
                         class="btn btn-xs btn-primary edit_button btn-modal">
                     <i class="glyphicon glyphicon-edit"></i> ' . __('messages.edit') . '
                 </button>';
+               if ($this->moduleUtil->is_admin(auth()->user())) {
+                  $actions .= view('terms_conditions.delete_button', ['id' => $row->id])->render();
+               }
+
+               return $actions;
             })
             ->rawColumns([2])
             ->make(false);
@@ -133,5 +138,16 @@ class TermsConditionController extends Controller
    
        return $output;
    }
-   
+   public function destroy($id)
+   {
+      abort_unless($this->moduleUtil->is_admin(auth()->user()), 403);
+
+      TermsCondition::findOrFail($id)->delete();
+
+      return redirect()->route('terms-conditions.index')->with('status', [
+         'success' => true,
+         'msg' => 'Term deleted.',
+      ]);
+   }
+
 }

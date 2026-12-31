@@ -54,7 +54,21 @@
 
 @endsection
 
-@push('script')
-
-
-@endpush
+@section('javascript')
+<script>
+$(document).on('submit', '.terms-delete-form', function (event) {
+    event.preventDefault();
+    const form = this;
+    swal({
+        text: 'Delete this term from the list? It will remain on existing documents.',
+        icon: 'warning',
+        buttons: true,
+        dangerMode: true
+    }).then(function (confirmed) {
+        if (confirmed) {
+            form.submit();
+        }
+    });
+});
+</script>
+@endsection

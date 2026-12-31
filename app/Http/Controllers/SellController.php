@@ -1319,10 +1319,12 @@ class SellController extends Controller
 
         $change_return = $this->dummyPaymentLine;
 
-        $termsConditions = TermsCondition::all();
-
         // Pivot Table stored tc_id as TermsCondition id and transctions_id as Transcition id
         $tcTransactions = TcTransaction::where('transaction_id', $id)->get();
+        $termsConditions = TermsCondition::withTrashed()
+            ->where(function ($query) use ($tcTransactions) {
+                $query->whereNull('deleted_at')->orWhereIn('id', $tcTransactions->pluck('tc_id'));
+            })->get();
 
 
         $customer_due = $this->transactionUtil->getContactDue($transaction->contact_id, $transaction->business_id);
