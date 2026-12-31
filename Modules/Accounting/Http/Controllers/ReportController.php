@@ -205,6 +205,9 @@ class ReportController extends Controller
 
         $byId = [];
         foreach ($accounts as $account) {
+            // Eloquent's overloaded attributes do not reliably support appending to array properties.
+            // Use plain report nodes so children_nodes mutations persist during hierarchy assembly.
+            $account = (object) $account->getAttributes();
             $movement = $posted->get($account->id);
             $opening = $movement ? $movement->opening_net : '0.0000';
             $debit = $movement ? $movement->period_debit : '0.0000';
