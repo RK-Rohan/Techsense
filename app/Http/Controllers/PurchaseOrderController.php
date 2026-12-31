@@ -48,6 +48,10 @@ class PurchaseOrderController extends Controller
         $this->moduleUtil = $moduleUtil;
 
         $this->purchaseOrderStatuses = [
+            'pending' => [
+                'label' => __('lang_v1.pending'),
+                'class' => 'bg-yellow',
+            ],
             'ordered' => [
                 'label' => __('lang_v1.ordered'),
                 'class' => 'bg-info',
@@ -235,11 +239,11 @@ class PurchaseOrderController extends Controller
                         $html .= '<li><a href="'.route('purchaseOrder.downloadPdf', [$row->id]).'" target="_blank"><i class="fas fa-print" aria-hidden="true"></i> '.__('lang_v1.download_pdf').'</a></li>';
                     }
                     if (auth()->user()->can('purchase.create')
-                        && in_array($row->status, ['ordered', 'partial'], true)
+                        && in_array($row->status, ['pending', 'ordered', 'partial'], true)
                         && (float) $row->po_qty_remaining > 0.00001) {
                         $html .= '<li><a href="'.action([\App\Http\Controllers\PurchaseController::class, 'create'], ['purchase_order_id' => $row->id]).'"><i class="fas fa-truck" aria-hidden="true"></i> Receive Items</a></li>';
                     }
-                    if (auth()->user()->can('purchase.payments') && in_array($row->status, ['ordered', 'partial'], true)) {
+                    if (auth()->user()->can('purchase.payments') && in_array($row->status, ['pending', 'ordered', 'partial'], true)) {
                         if ((float) $row->final_total > (float) $row->total_paid) {
                             $html .= '<li><a href="'.action([\App\Http\Controllers\TransactionPaymentController::class, 'addPayment'], [$row->id]).'" class="add_payment_modal"><i class="fas fa-money-bill-alt" aria-hidden="true"></i> '.__('purchase.add_payment').'</a></li>';
                         }
@@ -282,7 +286,15 @@ class PurchaseOrderController extends Controller
                 ->addColumn('payment_due', fn ($row) => $this->transactionUtil->num_f(max(0, $row->final_total - $row->total_paid), true))
                 ->addColumn('payment_status', function ($row) {
                     $payment_status = $row->total_paid >= $row->final_total ? 'paid' : ($row->total_paid > 0 ? 'partial' : 'due');
-                    return __('lang_v1.'.$payment_status);
+                    $status_classes = [
+                        'paid' => 'bg-green',
+                        'partial' => 'bg-yellow',
+                        'due' => 'bg-info',
+                    ];
+                    $label = e(__('lang_v1.'.$payment_status));
+                    $class = $status_classes[$payment_status] ?? 'bg-gray';
+
+                    return '<a href="'.action([\App\Http\Controllers\TransactionPaymentController::class, 'show'], [$row->id]).'" class="btn btn-xs '.$class.' view_payment_modal payment-status-label" data-orig-value="'.$payment_status.'" data-status-name="'.$label.'">'.$label.'</a>';
                 })
                 ->addColumn('investor_name', fn ($row) => $row->investor_names === null ? ($row->legacy_investor_name ?? '') : str_replace('||', ', ', $row->investor_names))
                 ->addColumn('investor_amount', fn ($row) => $row->investor_amounts === null ? '' : collect(explode('||', $row->investor_amounts))->map(fn ($amount) => $this->transactionUtil->num_f($amount, true))->implode(', '))
@@ -314,7 +326,7 @@ class PurchaseOrderController extends Controller
                     'data-href' => function ($row) {
                         return  action([\App\Http\Controllers\PurchaseOrderController::class, 'show'], [$row->id]);
                     }, ])
-                ->rawColumns(['final_total', 'action', 'ref_no', 'name', 'status', 'shipping_status'])
+                ->rawColumns(['final_total', 'action', 'ref_no', 'name', 'status', 'payment_status', 'shipping_status'])
                 ->make(true);
         }
 
@@ -546,7 +558,7 @@ class PurchaseOrderController extends Controller
             $transaction_data['business_id'] = $business_id;
             $transaction_data['created_by'] = $user_id;
             $transaction_data['type'] = 'purchase_order';
-            $transaction_data['status'] = 'ordered';
+            $transaction_data['status'] = $request->filled('sales_order_id') ? 'pending' : 'ordered';
             $transaction_data['transaction_date'] = $this->productUtil->uf_date($transaction_data['transaction_date'], true);
             $transaction_data['delivery_date'] = ! empty($transaction_data['delivery_date']) ? $this->productUtil->uf_date($transaction_data['delivery_date'], true) : null;
 
@@ -1047,7 +1059,7 @@ class PurchaseOrderController extends Controller
 
         $purchase_orders = Transaction::where('business_id', $business_id)
                         ->where('type', 'purchase_order')
-                        ->whereIn('status', ['partial', 'ordered'])
+                        ->whereIn('status', ['pending', 'partial', 'ordered'])
                         ->where('contact_id', $contact_id)
                         ->select('ref_no as text', 'id')
                         ->get();

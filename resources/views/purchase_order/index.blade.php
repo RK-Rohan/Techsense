@@ -75,6 +75,7 @@
                     <th>@lang('purchase.supplier')</th>
                     <th>@lang('lang_v1.supplier_note')</th>
                     <th>@lang('sale.status')</th>
+                    <th>@lang('lang_v1.shipping_status')</th>
                     <th>@lang('lang_v1.quantity_remaining')</th>
                     <th>@lang('purchase.payment_status')</th>
                     <th>@lang('purchase.grand_total')</th>
@@ -84,7 +85,6 @@
                     <th>Investor Amount</th>
                     <th>@lang('lang_v1.shipping_line')</th>
                     <th>@lang('lang_v1.tracking_number')</th>
-                    <th>@lang('lang_v1.shipping_status')</th>
                 </tr>
             </thead>
         </table>
@@ -153,6 +153,7 @@
                 { data: 'name', name: 'contacts.name' },
                 { data: 'supplier_note', name: 'transactions.supplier_note' },
                 { data: 'status', name: 'transactions.status' },
+                { data: 'shipping_status', name: 'transactions.shipping_status' },
                 { data: 'po_qty_remaining', name: 'po_qty_remaining', searchable: false },
                 { data: 'payment_status', name: 'payment_status', searchable: false, orderable: false },
                 { data: 'final_total', name: 'transactions.final_total', searchable: false },
@@ -161,8 +162,7 @@
                 { data: 'investor_name', name: 'investor_name', searchable: false, orderable: false },
                 { data: 'investor_amount', name: 'investor_amount', searchable: false, orderable: false },
                 { data: 'shipping_line', name: 'shipping_line', searchable: false, orderable: false },
-                { data: 'tracking_number', name: 'transactions.tracking_number' },
-                { data: 'shipping_status', name: 'transactions.shipping_status' }
+                { data: 'tracking_number', name: 'transactions.tracking_number' }
             ]
         });
 

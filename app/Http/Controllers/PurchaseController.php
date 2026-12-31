@@ -438,7 +438,7 @@ class PurchaseController extends Controller
         if (request()->filled('purchase_order_id') && ! empty($common_settings['enable_purchase_order'])) {
             $selected_purchase_order = Transaction::where('business_id', $business_id)
                 ->where('type', 'purchase_order')
-                ->whereIn('status', ['ordered', 'partial'])
+                ->whereIn('status', ['pending', 'ordered', 'partial'])
                 ->with(['contact', 'purchase_lines', 'purchase_lines.variations', 'purchase_lines.product', 'purchase_lines.product.unit', 'purchase_lines.variations.product_variation'])
                 ->findOrFail(request()->input('purchase_order_id'));
 
