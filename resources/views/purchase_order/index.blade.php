@@ -55,18 +55,37 @@
             @endslot
         @endcan
 
+@php
+    $custom_labels = json_decode(session('business.custom_labels'), true);
+    $custom_field_1_label = $custom_labels['purchase']['custom_field_1'] ?? __('lang_v1.custom_field', ['number' => 1]);
+    $custom_field_2_label = $custom_labels['purchase']['custom_field_2'] ?? __('lang_v1.custom_field', ['number' => 2]);
+    $sales_invoice_label = $custom_labels['purchase']['custom_field_3'] ?? 'Sales Invoice';
+@endphp
         <table class="table table-bordered table-striped ajax_view" id="purchase_order_table" style="width: 100%;">
             <thead>
                 <tr>
                     <th>@lang('messages.action')</th>
                     <th>@lang('messages.date')</th>
-                    <th>@lang('purchase.ref_no')</th>
+                    <th>Time</th>
+                    <th>Supplier PO</th>
+                    <th>{{ $sales_invoice_label }}</th>
+                    <th>{{ $custom_field_1_label }}</th>
+                    <th>{{ $custom_field_2_label }}</th>
+                    <th>Client PO Amount</th>
                     <th>@lang('purchase.location')</th>
                     <th>@lang('purchase.supplier')</th>
+                    <th>@lang('lang_v1.supplier_note')</th>
                     <th>@lang('sale.status')</th>
                     <th>@lang('lang_v1.quantity_remaining')</th>
-                    <th>@lang('lang_v1.shipping_status')</th>
+                    <th>@lang('purchase.payment_status')</th>
+                    <th>@lang('purchase.grand_total')</th>
+                    <th>@lang('purchase.payment_due')</th>
                     <th>@lang('lang_v1.added_by')</th>
+                    <th>@lang('lang_v1.investor_name')</th>
+                    <th>Investor Amount</th>
+                    <th>@lang('lang_v1.shipping_line')</th>
+                    <th>@lang('lang_v1.tracking_number')</th>
+                    <th>@lang('lang_v1.shipping_status')</th>
                 </tr>
             </thead>
         </table>
@@ -125,13 +144,26 @@
             columns: [
                 { data: 'action', name: 'action', orderable: false, searchable: false },
                 { data: 'transaction_date', name: 'transaction_date' },
-                { data: 'ref_no', name: 'ref_no' },
+                { data: 'transaction_time', name: 'transactions.transaction_date', searchable: false },
+                { data: 'ref_no', name: 'transactions.ref_no' },
+                { data: 'custom_field_3', name: 'transactions.custom_field_3' },
+                { data: 'custom_field_1', name: 'transactions.custom_field_1' },
+                { data: 'custom_field_2', name: 'transactions.custom_field_2' },
+                { data: 'client_po_amount', name: 'client_po_amount', searchable: false },
                 { data: 'location_name', name: 'BS.name' },
                 { data: 'name', name: 'contacts.name' },
+                { data: 'supplier_note', name: 'transactions.supplier_note' },
                 { data: 'status', name: 'transactions.status' },
-                { data: 'po_qty_remaining', name: 'po_qty_remaining', "searchable": false},
-                {data: 'shipping_status', name: 'transactions.shipping_status'},
-                { data: 'added_by', name: 'u.first_name' }
+                { data: 'po_qty_remaining', name: 'po_qty_remaining', searchable: false },
+                { data: 'payment_status', name: 'payment_status', searchable: false, orderable: false },
+                { data: 'final_total', name: 'transactions.final_total', searchable: false },
+                { data: 'payment_due', name: 'payment_due', searchable: false, orderable: false },
+                { data: 'added_by', name: 'u.first_name' },
+                { data: 'investor_name', name: 'investor_name', searchable: false, orderable: false },
+                { data: 'investor_amount', name: 'investor_amount', searchable: false, orderable: false },
+                { data: 'shipping_line', name: 'shipping_line', searchable: false, orderable: false },
+                { data: 'tracking_number', name: 'transactions.tracking_number' },
+                { data: 'shipping_status', name: 'transactions.shipping_status' }
             ]
         });
 

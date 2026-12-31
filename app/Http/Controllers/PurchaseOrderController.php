@@ -107,6 +107,29 @@ class PurchaseOrderController extends Controller
                         'transactions.document',
                         'transactions.transaction_date',
                         'transactions.ref_no',
+                        'transactions.custom_field_1',
+                        'transactions.custom_field_2',
+                        'transactions.custom_field_3',
+                        'transactions.supplier_note',
+                        'transactions.tracking_number',
+                        DB::raw("(SELECT S.final_total FROM transactions AS S
+                                WHERE S.business_id = transactions.business_id AND S.type = 'sell'
+                                AND S.invoice_no = NULLIF(TRIM(transactions.custom_field_3), '')
+                                ORDER BY S.id DESC LIMIT 1) as client_po_amount"),
+                        //Subqueries, not joins, so the payment sums above are not multiplied.
+                        DB::raw(<<<'SQL'
+                            (SELECT GROUP_CONCAT(SL.name ORDER BY SL.name SEPARATOR ', ')
+                            FROM shipping_lines AS SL
+                            WHERE SL.business_id = transactions.business_id
+                            AND (FIND_IN_SET(SL.id, REPLACE(REPLACE(REPLACE(REPLACE(transactions.shipping_line_ids, '[', ''), ']', ''), ' ', ''), '"', ''))
+                                OR (COALESCE(TRIM(transactions.shipping_line_ids), '') IN ('', '[]', 'null') AND SL.id = transactions.shipping_line_id))) as shipping_line
+                            SQL),
+                        DB::raw("(SELECT GROUP_CONCAT(COALESCE(I.name, '') ORDER BY PI.id SEPARATOR '||') FROM purchase_investors AS PI
+                                LEFT JOIN investors AS I ON I.id = PI.investor_id WHERE PI.transaction_id = transactions.id) as investor_names"),
+                        DB::raw("(SELECT GROUP_CONCAT(PI.amount ORDER BY PI.id SEPARATOR '||') FROM purchase_investors AS PI
+                                WHERE PI.transaction_id = transactions.id) as investor_amounts"),
+                        //Purchases saved before multiple investors had only this one.
+                        DB::raw('(SELECT I.name FROM investors AS I WHERE I.id = transactions.investor_id) as legacy_investor_name'),
                         'transactions.status',
                         'contacts.name',
                         'contacts.supplier_business_name',
@@ -247,7 +270,16 @@ class PurchaseOrderController extends Controller
                     'final_total',
                     '<span class="final_total" data-orig-value="{{$final_total}}">@format_currency($final_total)</span>'
                 )
-                ->editColumn('transaction_date', '{{@format_datetime($transaction_date)}}')
+                ->addColumn('transaction_time', '{{@format_time($transaction_date)}}')
+                ->editColumn('client_po_amount', fn ($row) => $row->client_po_amount === null ? '' : $this->transactionUtil->num_f($row->client_po_amount, true))
+                ->addColumn('payment_due', fn ($row) => $this->transactionUtil->num_f(max(0, $row->final_total - $row->total_paid), true))
+                ->addColumn('payment_status', function ($row) {
+                    $payment_status = $row->total_paid >= $row->final_total ? 'paid' : ($row->total_paid > 0 ? 'partial' : 'due');
+                    return __('lang_v1.'.$payment_status);
+                })
+                ->addColumn('investor_name', fn ($row) => $row->investor_names === null ? ($row->legacy_investor_name ?? '') : str_replace('||', ', ', $row->investor_names))
+                ->addColumn('investor_amount', fn ($row) => $row->investor_amounts === null ? '' : collect(explode('||', $row->investor_amounts))->map(fn ($amount) => $this->transactionUtil->num_f($amount, true))->implode(', '))
+                ->editColumn('transaction_date', '{{@format_date($transaction_date)}}')
                 ->editColumn('po_qty_remaining', '{{@format_quantity($po_qty_remaining)}}')
                 ->editColumn('name', '@if(!empty($supplier_business_name)) {{$supplier_business_name}}, <br> @endif {{$name}}')
                 ->editColumn('status', function ($row) use ($is_admin) {
