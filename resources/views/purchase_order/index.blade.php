@@ -74,7 +74,7 @@
                     <th>@lang('purchase.location')</th>
                     <th>@lang('purchase.supplier')</th>
                     <th>@lang('lang_v1.supplier_note')</th>
-                    <th>@lang('sale.status')</th>
+                    <th>Purchase Status</th>
                     <th>@lang('lang_v1.shipping_status')</th>
                     <th>@lang('lang_v1.quantity_remaining')</th>
                     <th>@lang('purchase.payment_status')</th>

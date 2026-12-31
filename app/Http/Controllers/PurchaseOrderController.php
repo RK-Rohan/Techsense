@@ -294,7 +294,7 @@ class PurchaseOrderController extends Controller
                     $label = e(__('lang_v1.'.$payment_status));
                     $class = $status_classes[$payment_status] ?? 'bg-gray';
 
-                    return '<a href="'.action([\App\Http\Controllers\TransactionPaymentController::class, 'show'], [$row->id]).'" class="btn btn-xs '.$class.' view_payment_modal payment-status-label" data-orig-value="'.$payment_status.'" data-status-name="'.$label.'">'.$label.'</a>';
+                    return '<a href="'.action([\App\Http\Controllers\TransactionPaymentController::class, 'show'], [$row->id]).'" class="btn btn-xs '.$class.' view_payment_modal payment-status-label" style="color:#fff;" data-orig-value="'.$payment_status.'" data-status-name="'.$label.'">'.$label.'</a>';
                 })
                 ->addColumn('investor_name', fn ($row) => $row->investor_names === null ? ($row->legacy_investor_name ?? '') : str_replace('||', ', ', $row->investor_names))
                 ->addColumn('investor_amount', fn ($row) => $row->investor_amounts === null ? '' : collect(explode('||', $row->investor_amounts))->map(fn ($amount) => $this->transactionUtil->num_f($amount, true))->implode(', '))
