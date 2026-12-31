@@ -578,6 +578,7 @@ $(document).ready(function() {
             { data: 'transaction_date', name: 'transaction_date' },
             { data: 'transaction_time', name: 'transaction_date', searchable: false },
             { data: 'ref_no', name: 'ref_no' },
+            { data: 'sales_order_number', name: 'sales_order_number', defaultContent: '', searchable: false },
             { data: 'custom_field_3', name: 'transactions.custom_field_3' },
             { data: 'custom_field_1', name: 'transactions.custom_field_1' },
             { data: 'custom_field_2', name: 'transactions.custom_field_2' },

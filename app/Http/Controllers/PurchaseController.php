@@ -129,6 +129,18 @@ class PurchaseController extends Controller
         $business_id = request()->session()->get('user.business_id');
         if (request()->ajax()) {
             $purchases = $this->transactionUtil->getListPurchases($business_id);
+            $purchases->selectRaw(<<<'SQL'
+                (SELECT GROUP_CONCAT(DISTINCT so.invoice_no ORDER BY so.invoice_no SEPARATOR ', ')
+                 FROM purchase_lines AS receipt_line
+                 LEFT JOIN sales_order_receipt_allocations AS allocation
+                   ON allocation.purchase_receipt_line_id = receipt_line.id
+                   AND allocation.business_id = transactions.business_id
+                 LEFT JOIN purchase_lines AS order_line ON order_line.id = receipt_line.purchase_order_line_id
+                 LEFT JOIN transaction_sell_lines AS so_line ON so_line.id = order_line.sales_order_line_id
+                 JOIN transactions AS so ON so.id = COALESCE(allocation.sales_order_id, so_line.transaction_id)
+                   AND so.business_id = transactions.business_id AND so.type = 'sales_order'
+                 WHERE receipt_line.transaction_id = transactions.id) AS sales_order_number
+                SQL);
 
             $permitted_locations = auth()->user()->permitted_locations();
             if ($permitted_locations != 'all') {

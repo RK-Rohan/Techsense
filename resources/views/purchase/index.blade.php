@@ -82,7 +82,7 @@
 <!-- /.content -->
 @stop
 @section('javascript')
-<script src="{{ asset('js/purchase.js?v=' . $asset_v . '-list-filters-1') }}"></script>
+<script src="{{ asset('js/purchase.js?v=' . $asset_v . '-sales-order-column') }}"></script>
 <script src="{{ asset('js/payment.js?v=' . $asset_v) }}"></script>
 <script>
     var savedPurchaseFilters = {};

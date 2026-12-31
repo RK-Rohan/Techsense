@@ -557,7 +557,7 @@ $(document).on('click', '#print_ledger_pdf', function() {
 @include('sale_pos.partials.sale_table_javascript')
 <script src="{{ asset('js/payment.js?v=' . $asset_v) }}"></script>
 @if(in_array($contact->type, ['both', 'supplier']))
-    <script src="{{ asset('js/purchase.js?v=' . $asset_v) }}"></script>
+    <script src="{{ asset('js/purchase.js?v=' . $asset_v . '-sales-order-column') }}"></script>
 @endif
 
 <!-- document & note.js -->
