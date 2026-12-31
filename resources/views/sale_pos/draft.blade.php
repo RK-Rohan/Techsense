@@ -21,7 +21,7 @@
         <div class="col-md-3">
             <div class="form-group">
                 {!! Form::label('sell_list_filter_customer_id',  __('contact.customer') . ':') !!}
-                {!! Form::select('sell_list_filter_customer_id', $customers, null, ['class' => 'form-control select2', 'style' => 'width:100%', 'placeholder' => __('lang_v1.all')]); !!}
+                {!! Form::select('sell_list_filter_customer_id', [], null, ['class' => 'form-control select2 customer-filter', 'style' => 'width:100%', 'placeholder' => __('lang_v1.all')]); !!}
             </div>
         </div>
 
@@ -80,6 +80,24 @@
 @section('javascript')
 <script type="text/javascript">
 $(document).ready( function(){
+    $('#sell_list_filter_customer_id').select2({
+        width: '100%',
+        allowClear: true,
+        ajax: {
+            url: '/contacts/customers',
+            dataType: 'json',
+            delay: 250,
+            data: function(params) {
+                return { q: params.term || '' };
+            },
+            processResults: function(data) {
+                return { results: data.map(function(customer) {
+                    return { id: customer.id, text: customer.text };
+                }) };
+            }
+        }
+    });
+
     $('#sell_list_filter_date_range').daterangepicker(
         dateRangeSettings,
         function (start, end) {

@@ -1342,12 +1342,10 @@ class SellController extends Controller
         $business_id = request()->session()->get('user.business_id');
 
         $business_locations = BusinessLocation::forDropdown($business_id, false);
-        $customers = Contact::customersDropdown($business_id, false);
-
         $sales_representative = User::forDropdown($business_id, false, false, true);
 
         return view('sale_pos.draft')
-            ->with(compact('business_locations', 'customers', 'sales_representative'));
+            ->with(compact('business_locations', 'sales_representative'));
     }
 
     /**
@@ -1364,12 +1362,10 @@ class SellController extends Controller
         $business_id = request()->session()->get('user.business_id');
 
         $business_locations = BusinessLocation::forDropdown($business_id, false);
-        $customers = Contact::customersDropdown($business_id, false);
-
         $sales_representative = User::forDropdown($business_id, false, false, true);
 
         return view('sale_pos.quotations')
-            ->with(compact('business_locations', 'customers', 'sales_representative'));
+            ->with(compact('business_locations', 'sales_representative'));
     }
 
     /**
