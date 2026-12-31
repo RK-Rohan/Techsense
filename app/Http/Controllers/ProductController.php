@@ -1408,10 +1408,6 @@ class ProductController extends Controller
         $countries = Country::all();
         $units = Unit::forDropdown($business_id, true);
 
-        $tax_dropdown = TaxRate::forBusinessDropdown($business_id, true, true);
-        $taxes = $tax_dropdown['tax_rates'];
-        $tax_attributes = $tax_dropdown['attributes'];
-
         $barcode_types = $this->barcode_types;
 
         $default_profit_percent = Business::where('id', $business_id)->value('default_profit_percent');
@@ -1430,7 +1426,7 @@ class ProductController extends Controller
         $warranties = Warranty::forDropdown($business_id);
 
         return view('product.partials.quick_add_product')
-                ->with(compact('categories', 'brands', 'countries', 'units', 'taxes', 'barcode_types', 'default_profit_percent', 'tax_attributes', 'product_name', 'locations', 'product_for', 'enable_expiry', 'enable_lot', 'module_form_parts', 'business_locations', 'common_settings', 'warranties'));
+                ->with(compact('categories', 'brands', 'countries', 'units', 'barcode_types', 'default_profit_percent', 'product_name', 'locations', 'product_for', 'enable_expiry', 'enable_lot', 'module_form_parts', 'business_locations', 'common_settings', 'warranties'));
     }
 
     /**

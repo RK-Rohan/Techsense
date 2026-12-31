@@ -13,7 +13,11 @@
                 <thead><tr><th>Product</th><th>Invoiced</th><th>Previously Delivered</th><th>Remaining</th><th>Deliver Now</th></tr></thead>
                 <tbody>
                 @foreach($lines as $line)
-                    <tr><td>{{ $line->product->name ?? '' }}</td><td>@format_quantity($line->quantity)</td><td>@format_quantity($line->delivered_quantity)</td><td>@format_quantity($line->delivery_remaining)</td>
+                    <tr>
+                        <td>{{ $line->product->name ?? '' }}</td>
+                        <td>{{ @format_quantity($line->quantity) }}</td>
+                        <td>{{ @format_quantity($line->delivered_quantity) }}</td>
+                        <td>{{ @format_quantity($line->delivery_remaining) }}</td>
                         <td><input class="form-control input_number" type="number" min="0" max="{{ $line->delivery_remaining }}" step="0.0001" name="quantities[{{ $line->id }}]" value="0"></td></tr>
                 @endforeach
                 </tbody>
