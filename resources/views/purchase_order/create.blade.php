@@ -328,7 +328,7 @@
 		<div class="col-md-4">
 			<div class="form-group">
 	            {!! Form::label('shipping_status', __('lang_v1.shipping_status')) !!}
-	            {!! Form::select('shipping_status',$shipping_statuses, 'ordered', ['class' => 'form-control','placeholder' => __('messages.please_select')]); !!}
+	            {!! Form::select('shipping_status',$shipping_statuses, 'none', ['class' => 'form-control']); !!}
 	        </div>
 		</div>
 		<div class="col-md-4">

@@ -559,6 +559,7 @@ class PurchaseOrderController extends Controller
             $transaction_data['created_by'] = $user_id;
             $transaction_data['type'] = 'purchase_order';
             $transaction_data['status'] = $request->filled('sales_order_id') ? 'pending' : 'ordered';
+            $transaction_data['shipping_status'] = $request->input('shipping_status') ?: 'none';
             $transaction_data['transaction_date'] = $this->productUtil->uf_date($transaction_data['transaction_date'], true);
             $transaction_data['delivery_date'] = ! empty($transaction_data['delivery_date']) ? $this->productUtil->uf_date($transaction_data['delivery_date'], true) : null;
 
