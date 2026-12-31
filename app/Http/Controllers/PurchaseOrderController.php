@@ -743,10 +743,12 @@ class PurchaseOrderController extends Controller
                             ->ExcludeForTaxGroup()
                             ->get();
         $query = Transaction::where('business_id', $business_id)
+                    ->where('type', 'purchase_order')
                     ->where('id', $id)
                     ->with(
                         'contact',
                         'purchase_lines',
+                        'purchase_investors',
                         'purchase_lines.product',
                         'purchase_lines.product.unit',
                         //'purchase_lines.product.unit.sub_units',
@@ -761,7 +763,7 @@ class PurchaseOrderController extends Controller
             $query->where('transactions.created_by', request()->session()->get('user.id'));
         }
 
-        $purchase = $query->first();
+        $purchase = $query->firstOrFail();
 
         foreach ($purchase->purchase_lines as $key => $value) {
             if (! empty($value->sub_unit_id)) {
@@ -811,6 +813,18 @@ class PurchaseOrderController extends Controller
                                         ->pluck('ref_no', 'id');
         }
 
+        $shipping_lines = ShippingLine::forDropdown($business_id);
+        $investors = Investor::orderBy('name')->pluck('name', 'id');
+        $purchase_investors = $purchase->purchase_investors->map(function ($row) use ($currency_details) {
+            return (object) [
+                'investor_id' => $row->investor_id,
+                'amount' => number_format($row->amount, session('business.currency_precision', 2), $currency_details->decimal_separator, $currency_details->thousand_separator),
+            ];
+        });
+        if ($purchase_investors->isEmpty() && $purchase->investor_id) {
+            $purchase_investors = collect([(object) ['investor_id' => $purchase->investor_id, 'amount' => 0]]);
+        }
+
         return view('purchase_order.edit')
             ->with(compact(
                 'taxes',
@@ -822,6 +836,7 @@ class PurchaseOrderController extends Controller
                 'types',
                 'shortcuts',
                 'shipping_statuses', 'users',
+                'shipping_lines', 'investors', 'purchase_investors',
                 'delivery_date',
                 'common_settings',
                 'purchase_requisitions'
@@ -841,17 +856,23 @@ class PurchaseOrderController extends Controller
             abort(403, 'Unauthorized action.');
         }
 
+        $business_id = $request->session()->get('user.business_id');
+        $query = Transaction::where('business_id', $business_id)->where('type', 'purchase_order');
+        if (! auth()->user()->can('purchase_order.view_all') && auth()->user()->can('purchase_order.view_own')) {
+            $query->where('created_by', $request->session()->get('user.id'));
+        }
+        $transaction = $query->findOrFail($id);
+
+        $request->validate([
+            'document' => 'file|max:'.(config('constants.document_size_limit') / 1000),
+            'investors' => 'nullable|array',
+            'investors.*.investor_id' => 'nullable|integer|exists:investors,id',
+            'investors.*.amount' => 'nullable|string|max:50',
+            'shipping_line_ids' => 'nullable|array',
+            'shipping_line_ids.*' => ['integer', Rule::exists('shipping_lines', 'id')->where('business_id', $business_id)],
+        ]);
+
         try {
-            $transaction = Transaction::findOrFail($id);
-
-            //Validate document size
-            $request->validate([
-                'document' => 'file|max:'.(config('constants.document_size_limit') / 1000),
-            ]);
-
-            $transaction = Transaction::findOrFail($id);
-            $business_id = request()->session()->get('user.business_id');
-
             $currency_details = $this->transactionUtil->purchaseCurrencyDetails($business_id);
 
             $update_data = $request->only(['ref_no', 'contact_id',
@@ -859,7 +880,20 @@ class PurchaseOrderController extends Controller
                 'discount_type', 'discount_amount', 'tax_id',
                 'tax_amount', 'shipping_details',
                 'shipping_charges', 'final_total',
-                'additional_notes', 'exchange_rate', 'pay_term_number', 'pay_term_type', 'shipping_address', 'shipping_status', 'delivered_to', 'delivery_date', 'purchase_requisition_ids', ]);
+                'additional_notes', 'exchange_rate', 'pay_term_number', 'pay_term_type', 'shipping_address', 'shipping_status', 'delivered_to', 'delivery_date', 'purchase_requisition_ids',
+                'tracking_number', 'custom_field_1', 'custom_field_2', 'custom_field_3', 'custom_field_4', 'supplier_note']);
+
+            $shipping_line_ids = array_values(array_unique(array_map('intval', (array) $request->input('shipping_line_ids', []))));
+            $update_data['shipping_line_ids'] = $shipping_line_ids ?: null;
+            $update_data['shipping_line_id'] = $shipping_line_ids[0] ?? null;
+
+            $purchase_investors = collect($request->input('investors', []))
+                ->filter(fn ($row) => ! empty($row['investor_id']))
+                ->map(fn ($row) => [
+                    'investor_id' => (int) $row['investor_id'],
+                    'amount' => $this->productUtil->num_uf($row['amount'] ?? 0, $currency_details),
+                ])->values();
+            $update_data['investor_id'] = $purchase_investors->first()['investor_id'] ?? null;
 
             $update_data['shipping_custom_field_1'] = $request->has('shipping_custom_field_1') ? $request->input('shipping_custom_field_1') : null;
             $update_data['shipping_custom_field_2'] = $request->has('shipping_custom_field_2') ? $request->input('shipping_custom_field_2') : null;
@@ -916,6 +950,10 @@ class PurchaseOrderController extends Controller
 
             //update transaction
             $transaction->update($update_data);
+            $transaction->purchase_investors()->delete();
+            foreach ($purchase_investors as $row) {
+                $transaction->purchase_investors()->create($row + ['business_id' => $business_id]);
+            }
 
             Media::uploadMedia($business_id, $transaction, $request, 'shipping_documents', false, 'shipping_document');
 

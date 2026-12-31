@@ -134,6 +134,41 @@
                 </div>
             </div>
         </div>
+        <div class="row purchase-header-fields">
+          @php
+              $purchase_labels = (json_decode(session('business.custom_labels'), true) ?? [])['purchase'] ?? [];
+              $purchase_field_defaults = [1 => 'Company Name', 2 => 'Client PO', 3 => 'Sales Invoice', 4 => ''];
+          @endphp
+          @foreach ($purchase_field_defaults as $index => $default_label)
+              @php
+                  $field = 'custom_field_'.$index;
+                  $label = ($purchase_labels[$field] ?? '') ?: $default_label;
+                  $required = !empty($purchase_labels['is_'.$field.'_required']);
+              @endphp
+              @if ($label !== '')
+                  <div class="col-sm-3">
+                      <div class="form-group">
+                          {!! Form::label($field, $label.($required ? ':*' : ':')) !!}
+                          {!! Form::text($field, $purchase->{$field}, ['class' => 'form-control', 'placeholder' => $label, 'required' => $required]) !!}
+                      </div>
+                  </div>
+              @endif
+          @endforeach
+          <div class="col-sm-3">
+              <div class="form-group">
+                  {!! Form::label('tracking_number', __('lang_v1.tracking_number').':') !!}
+                  {!! Form::text('tracking_number', $purchase->tracking_number, ['class' => 'form-control']) !!}
+              </div>
+          </div>
+          <div class="col-sm-3">
+              <div class="form-group">
+                  {!! Form::label('shipping_line_id', __('lang_v1.shipping_line').':') !!}
+                  {!! Form::select('shipping_line_ids[]', $shipping_lines, $purchase->shipping_line_ids ?: array_filter([$purchase->shipping_line_id]), ['class' => 'form-control select2', 'multiple' => true, 'id' => 'shipping_line_id', 'style' => 'width:100%']) !!}
+                  <a href="{{ route('shipping-lines.master') }}" target="_blank" rel="noopener">Manage shipping company master</a>
+              </div>
+          </div>
+        </div>
+        @include('purchase.partials.edit_investors')
         @if(!empty($common_settings['enable_purchase_requisition']))
         <div class="row purchase-header-fields">
             <div class="col-sm-3">
@@ -333,7 +368,7 @@
               <div class="col-md-4">
                 <div class="form-group">
                     {!! Form::label('shipping_custom_field_5', $label_5 ) !!}
-                    {!! Form::text('shipping_custom_field_5', $purchase->shipping_custom_field_4, ['class' => 'form-control','placeholder' => $shipping_custom_label_5, 'required' => $is_shipping_custom_field_5_required]); !!}
+                    {!! Form::text('shipping_custom_field_5', $purchase->shipping_custom_field_5, ['class' => 'form-control','placeholder' => $shipping_custom_label_5, 'required' => $is_shipping_custom_field_5_required]); !!}
                 </div>
             </div>
             @endif
@@ -494,6 +529,7 @@
 @endsection
 
 @section('javascript')
+  @include('purchase.partials.edit_investors_js')
   <script src="{{ asset('js/purchase.js?v=' . $asset_v) }}"></script>
   <script src="{{ asset('js/product.js?v=' . $asset_v) }}"></script>
   <script type="text/javascript">
