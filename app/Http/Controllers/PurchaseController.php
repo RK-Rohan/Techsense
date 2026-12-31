@@ -192,6 +192,25 @@ class PurchaseController extends Controller
             $shipping_statuses = $this->transactionUtil->shipping_statuses();
 
             return (new PurchaseDataTable($purchases))
+                ->filterColumn('sales_order_number', function ($query, $keyword) {
+                    $query->whereExists(function ($sales_order_query) use ($keyword) {
+                        $sales_order_query->selectRaw('1')
+                            ->from('purchase_lines AS receipt_line')
+                            ->leftJoin('sales_order_receipt_allocations AS allocation', function ($join) {
+                                $join->on('allocation.purchase_receipt_line_id', '=', 'receipt_line.id')
+                                    ->whereColumn('allocation.business_id', 'transactions.business_id');
+                            })
+                            ->leftJoin('purchase_lines AS order_line', 'order_line.id', '=', 'receipt_line.purchase_order_line_id')
+                            ->leftJoin('transaction_sell_lines AS so_line', 'so_line.id', '=', 'order_line.sales_order_line_id')
+                            ->join('transactions AS so', function ($join) {
+                                $join->on('so.id', '=', DB::raw('COALESCE(allocation.sales_order_id, so_line.transaction_id)'))
+                                    ->whereColumn('so.business_id', 'transactions.business_id')
+                                    ->where('so.type', 'sales_order');
+                            })
+                            ->whereColumn('receipt_line.transaction_id', 'transactions.id')
+                            ->where('so.invoice_no', 'LIKE', '%'.$keyword.'%');
+                    });
+                })
                 ->addColumn('action', function ($row) {
                     $html = '<div class="btn-group">
                             <button type="button" class="btn btn-info dropdown-toggle btn-xs" 
