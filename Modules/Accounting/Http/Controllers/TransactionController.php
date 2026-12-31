@@ -76,12 +76,26 @@ class TransactionController extends Controller
             ->with(compact('business_locations', 'suppliers', 'orderStatuses'));
     }
 
+    private function withMappingStatus($query, string $mappingColumn, string $sourceColumn)
+    {
+        if (! auth()->user()->can('accounting.map_transactions')) {
+            return $query;
+        }
+
+        $mapping = AccountingAccountsTransaction::query()
+            ->selectRaw('1')
+            ->whereColumn('accounting_accounts_transactions.'.$mappingColumn, $sourceColumn)
+            ->limit(1);
+
+        return $query->addSelect(['is_mapped' => $mapping]);
+    }
+
     protected function _allSales()
     {
         $sale_type = 'sell';
         $business_id = request()->session()->get('user.business_id');
 
-        $sells = $this->transactionUtil->getListSells($business_id, $sale_type);
+        $sells = $this->transactionUtil->getListSells($business_id, $sale_type)->with('payment_lines:transaction_id,method');
         if (request()->filled('start_date')) {
             $sells->whereDate('transactions.transaction_date', '>=', request('start_date'));
         }
@@ -93,7 +107,7 @@ class TransactionController extends Controller
         $payment_types = $this->transactionUtil->payment_types(null, true, $business_id);
         $sales_order_statuses = Transaction::sales_order_statuses();
 
-        $datatable = Datatables::of($sells)
+        $datatable = Datatables::of($this->withMappingStatus($sells, 'transaction_id', 'transactions.id'))
                 ->addColumn(
                     'action',
                     function ($row) {
@@ -105,7 +119,7 @@ class TransactionController extends Controller
 
                         if (auth()->user()->can('accounting.map_transactions')) {
                             //check if mapping already present
-                            $is_mapped = AccountingAccountsTransaction::where('transaction_id', $row->id)->exists();
+                            $is_mapped = (bool) $row->is_mapped;
 
                             if (! $is_mapped) {
                                 $html .= '<a href="#" 
@@ -270,7 +284,7 @@ class TransactionController extends Controller
                         'transaction_payments.id as transaction_payment_id',
                     ]);
 
-        return DataTables::of($query)
+        return DataTables::of($this->withMappingStatus($query, 'transaction_payment_id', 'transaction_payments.id'))
                 ->editColumn('paid_on', function ($row) {
                     return $this->transactionUtil->format_date($row->paid_on, true);
                 })
@@ -294,7 +308,7 @@ class TransactionController extends Controller
 
                     if (auth()->user()->can('accounting.map_transactions')) {
                         //check if mapping already present
-                        $is_mapped = AccountingAccountsTransaction::where('transaction_payment_id', $row->transaction_payment_id)->exists();
+                        $is_mapped = (bool) $row->is_mapped;
 
                         if ($transaction_type == 'purchase') {
                             $type_parameter = 'purchase_payment';
@@ -362,7 +376,7 @@ class TransactionController extends Controller
             $purchases->whereDate('transactions.transaction_date', '<=', request('end_date'));
         }
 
-        return Datatables::of($purchases)
+        return Datatables::of($this->withMappingStatus($purchases, 'transaction_id', 'transactions.id'))
                 ->addColumn('action', function ($row) {
                     $html = '';
 
@@ -371,7 +385,7 @@ class TransactionController extends Controller
                     }
                     if (auth()->user()->can('accounting.map_transactions')) {
                         //check if mapping already present
-                        $is_mapped = AccountingAccountsTransaction::where('transaction_id', $row->id)->exists();
+                        $is_mapped = (bool) $row->is_mapped;
 
                         if (! $is_mapped) {
                             $html .= '<a href="#" 
@@ -433,14 +447,14 @@ class TransactionController extends Controller
             $expenses->whereDate('transactions.transaction_date', '<=', request('end_date'));
         }
 
-        return Datatables::of($expenses)
+        return Datatables::of($this->withMappingStatus($expenses, 'transaction_id', 'transactions.id'))
         ->addColumn(
             'action',
             function ($row) {
                 $html = '';
                 if (auth()->user()->can('accounting.map_transactions')) {
                     //check if mapping already present
-                    $is_mapped = AccountingAccountsTransaction::where('transaction_id', $row->id)->exists();
+                    $is_mapped = (bool) $row->is_mapped;
 
                     if (! $is_mapped) {
                         $html .= '<a href="#" 

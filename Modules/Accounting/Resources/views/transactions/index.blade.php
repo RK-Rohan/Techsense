@@ -89,6 +89,8 @@
         };
 
         $(document).ready(function() {
+            var sell_table, sell_payment_table, purchase_table, purchase_payment_table, transaction_expense_table;
+
             function applyAccountingDateRange($input, table) {
                 $input.daterangepicker(dateRangeSettings, function(start, end) {
                     $input.val(start.format(moment_date_format) + ' ~ ' + end.format(moment_date_format));
@@ -161,317 +163,333 @@
                 purchaseFilterStorage.save();
             });
 
-            sell_table = $('#sell_table').DataTable({
-                processing: true,
-                serverSide: true,
-                aaSorting: [
-                    [1, 'desc']
-                ],
-                "ajax": {
-                    "url": base_path + "/accounting/transactions?type=sell&datatable=sell",
-                    "data": function(d) {
-                        addDateRange(d, '#accounting_sell_date_range');
-                        if ($('#sell_list_filter_date_range').val()) {
-                            var start = $('#sell_list_filter_date_range').data('daterangepicker')
-                                .startDate.format('YYYY-MM-DD');
-                            var end = $('#sell_list_filter_date_range').data('daterangepicker').endDate
-                                .format('YYYY-MM-DD');
-                            d.start_date = start;
-                            d.end_date = end;
+            function loadSales() {
+                if (sell_table) return;
+
+                sell_table = $('#sell_table').DataTable({
+                    processing: true,
+                    serverSide: true,
+                    aaSorting: [
+                        [1, 'desc']
+                    ],
+                    "ajax": {
+                        "url": base_path + "/accounting/transactions?type=sell&datatable=sell",
+                        "data": function(d) {
+                            addDateRange(d, '#accounting_sell_date_range');
+                            if ($('#sell_list_filter_date_range').val()) {
+                                var start = $('#sell_list_filter_date_range').data('daterangepicker')
+                                    .startDate.format('YYYY-MM-DD');
+                                var end = $('#sell_list_filter_date_range').data('daterangepicker').endDate
+                                    .format('YYYY-MM-DD');
+                                d.start_date = start;
+                                d.end_date = end;
+                            }
+                            d.is_direct_sale = 1;
+
+                            d.location_id = $('#sell_list_filter_location_id').val();
+                            d.customer_id = $('#sell_list_filter_customer_id').val();
+                            d.payment_status = $('#sell_list_filter_payment_status').val();
+                            d.created_by = $('#created_by').val();
+                            d.sales_cmsn_agnt = $('#sales_cmsn_agnt').val();
+                            d.service_staffs = $('#service_staffs').val();
+
+                            if ($('#shipping_status').length) {
+                                d.shipping_status = $('#shipping_status').val();
+                            }
+
+                            if ($('#sell_list_filter_source').length) {
+                                d.source = $('#sell_list_filter_source').val();
+                            }
+
+                            if ($('#only_subscriptions').is(':checked')) {
+                                d.only_subscriptions = 1;
+                            }
+
+                            d = __datatable_ajax_callback(d);
                         }
-                        d.is_direct_sale = 1;
-
-                        d.location_id = $('#sell_list_filter_location_id').val();
-                        d.customer_id = $('#sell_list_filter_customer_id').val();
-                        d.payment_status = $('#sell_list_filter_payment_status').val();
-                        d.created_by = $('#created_by').val();
-                        d.sales_cmsn_agnt = $('#sales_cmsn_agnt').val();
-                        d.service_staffs = $('#service_staffs').val();
-
-                        if ($('#shipping_status').length) {
-                            d.shipping_status = $('#shipping_status').val();
+                    },
+                    scrollY: "75vh",
+                    scrollX: true,
+                    scrollCollapse: true,
+                    columns: [{
+                            data: 'action',
+                            name: 'action',
+                            orderable: false,
+                            "searchable": false
+                        },
+                        {
+                            data: 'transaction_date',
+                            name: 'transaction_date'
+                        },
+                        {
+                            data: 'invoice_no',
+                            name: 'invoice_no'
+                        },
+                        {
+                            data: 'conatct_name',
+                            name: 'conatct_name'
+                        },
+                        {
+                            data: 'mobile',
+                            name: 'contacts.mobile'
+                        },
+                        {
+                            data: 'business_location',
+                            name: 'bl.name'
+                        },
+                        {
+                            data: 'payment_status',
+                            name: 'payment_status'
+                        },
+                        {
+                            data: 'payment_methods',
+                            orderable: false,
+                            "searchable": false
+                        },
+                        {
+                            data: 'final_total',
+                            name: 'final_total'
+                        },
+                        {
+                            data: 'total_paid',
+                            name: 'total_paid',
+                            "searchable": false
+                        },
+                        {
+                            data: 'added_by',
+                            name: 'u.first_name'
+                        },
+                        {
+                            data: 'additional_notes',
+                            name: 'additional_notes'
+                        },
+                        {
+                            data: 'staff_note',
+                            name: 'staff_note'
                         }
+                    ],
+                    "fnDrawCallback": function(oSettings) {
+                        __currency_convert_recursively($('#sell_table'));
+                    }
+                });
+            }
 
-                        if ($('#sell_list_filter_source').length) {
-                            d.source = $('#sell_list_filter_source').val();
+            function loadSalesPayments() {
+                if (sell_payment_table) return;
+
+                sell_payment_table = $('#sell_payment_table').DataTable({
+                    processing: true,
+                    serverSide: true,
+                    "ajax": {
+                        "url": base_path + "/accounting/transactions?transaction_type=sell&datatable=payment",
+                        "data": function(d) {
+                            addDateRange(d, '#sell_payment_table_date_range');
+                            // d.account_id = $('#account_id').val();
+                            // var start_date = '';
+                            // var endDate = '';
+                            // if($('#date_filter').val()){
+                            //     var start_date = $('#date_filter').data('daterangepicker').startDate.format('YYYY-MM-DD');
+                            //     var endDate = $('#date_filter').data('daterangepicker').endDate.format('YYYY-MM-DD');
+                            // }
+                            // d.start_date = start_date;
+                            // d.end_date = endDate;
                         }
+                    },
+                    columnDefs: [{
+                        "targets": 0,
+                        "orderable": false,
+                        "searchable": false
+                    }],
+                    columns: [{
+                            data: 'action',
+                            name: 'action'
+                        },
+                        {
+                            data: 'paid_on',
+                            name: 'paid_on'
+                        },
+                        {
+                            data: 'payment_ref_no',
+                            name: 'payment_ref_no'
+                        },
+                        {
+                            data: 'transaction_number',
+                            name: 'transaction_number'
+                        },
+                        {
+                            data: 'amount',
+                            name: 'amount'
+                        },
+                        {
+                            data: 'type',
+                            name: 'T.type'
+                        },
+                        {
+                            data: 'details',
+                            name: 'details',
+                            "searchable": false
+                        },
+                    ],
+                    "fnDrawCallback": function(oSettings) {
+                        __currency_convert_recursively($('#sell_payment_table'));
+                    }
+                });
+            }
+            function loadPurchasePayments() {
+                if (purchase_payment_table) return;
 
-                        if ($('#only_subscriptions').is(':checked')) {
-                            d.only_subscriptions = 1;
+                purchase_payment_table = $('#purchase_payment_table').DataTable({
+                    processing: true,
+                    serverSide: true,
+                    "ajax": {
+                        "url": base_path +
+                            "/accounting/transactions?transaction_type=purchase&datatable=payment",
+                        "data": function(d) {
+                            addDateRange(d, '#purchase_payment_table_date_range');
+                            // d.account_id = $('#account_id').val();
+                            // var start_date = '';
+                            // var endDate = '';
+                            // if($('#date_filter').val()){
+                            //     var start_date = $('#date_filter').data('daterangepicker').startDate.format('YYYY-MM-DD');
+                            //     var endDate = $('#date_filter').data('daterangepicker').endDate.format('YYYY-MM-DD');
+                            // }
+                            // d.start_date = start_date;
+                            // d.end_date = endDate;
                         }
-
-                        d = __datatable_ajax_callback(d);
+                    },
+                    columnDefs: [{
+                        "targets": 0,
+                        "orderable": false,
+                        "searchable": false
+                    }],
+                    columns: [{
+                            data: 'action',
+                            name: 'action'
+                        },
+                        {
+                            data: 'paid_on',
+                            name: 'paid_on'
+                        },
+                        {
+                            data: 'payment_ref_no',
+                            name: 'payment_ref_no'
+                        },
+                        {
+                            data: 'transaction_number',
+                            name: 'transaction_number'
+                        },
+                        {
+                            data: 'amount',
+                            name: 'amount'
+                        },
+                        {
+                            data: 'type',
+                            name: 'T.type'
+                        },
+                        {
+                            data: 'details',
+                            name: 'details',
+                            "searchable": false
+                        },
+                    ],
+                    "fnDrawCallback": function(oSettings) {
+                        __currency_convert_recursively($('#sell_payment_table'));
                     }
-                },
-                scrollY: "75vh",
-                scrollX: true,
-                scrollCollapse: true,
-                columns: [{
-                        data: 'action',
-                        name: 'action',
-                        orderable: false,
-                        "searchable": false
-                    },
-                    {
-                        data: 'transaction_date',
-                        name: 'transaction_date'
-                    },
-                    {
-                        data: 'invoice_no',
-                        name: 'invoice_no'
-                    },
-                    {
-                        data: 'conatct_name',
-                        name: 'conatct_name'
-                    },
-                    {
-                        data: 'mobile',
-                        name: 'contacts.mobile'
-                    },
-                    {
-                        data: 'business_location',
-                        name: 'bl.name'
-                    },
-                    {
-                        data: 'payment_status',
-                        name: 'payment_status'
-                    },
-                    {
-                        data: 'payment_methods',
-                        orderable: false,
-                        "searchable": false
-                    },
-                    {
-                        data: 'final_total',
-                        name: 'final_total'
-                    },
-                    {
-                        data: 'total_paid',
-                        name: 'total_paid',
-                        "searchable": false
-                    },
-                    {
-                        data: 'added_by',
-                        name: 'u.first_name'
-                    },
-                    {
-                        data: 'additional_notes',
-                        name: 'additional_notes'
-                    },
-                    {
-                        data: 'staff_note',
-                        name: 'staff_note'
-                    }
-                ],
-                "fnDrawCallback": function(oSettings) {
-                    __currency_convert_recursively($('#sell_table'));
-                }
-            });
-
-            sell_payment_table = $('#sell_payment_table').DataTable({
-                processing: true,
-                serverSide: true,
-                "ajax": {
-                    "url": base_path + "/accounting/transactions?transaction_type=sell&datatable=payment",
-                    "data": function(d) {
-                        addDateRange(d, '#sell_payment_table_date_range');
-                        // d.account_id = $('#account_id').val();
-                        // var start_date = '';
-                        // var endDate = '';
-                        // if($('#date_filter').val()){
-                        //     var start_date = $('#date_filter').data('daterangepicker').startDate.format('YYYY-MM-DD');
-                        //     var endDate = $('#date_filter').data('daterangepicker').endDate.format('YYYY-MM-DD');
-                        // }
-                        // d.start_date = start_date;
-                        // d.end_date = endDate;
-                    }
-                },
-                columnDefs: [{
-                    "targets": 0,
-                    "orderable": false,
-                    "searchable": false
-                }],
-                columns: [{
-                        data: 'action',
-                        name: 'action'
-                    },
-                    {
-                        data: 'paid_on',
-                        name: 'paid_on'
-                    },
-                    {
-                        data: 'payment_ref_no',
-                        name: 'payment_ref_no'
-                    },
-                    {
-                        data: 'transaction_number',
-                        name: 'transaction_number'
-                    },
-                    {
-                        data: 'amount',
-                        name: 'amount'
-                    },
-                    {
-                        data: 'type',
-                        name: 'T.type'
-                    },
-                    {
-                        data: 'details',
-                        name: 'details',
-                        "searchable": false
-                    },
-                ],
-                "fnDrawCallback": function(oSettings) {
-                    __currency_convert_recursively($('#sell_payment_table'));
-                }
-            });
-            purchase_payment_table = $('#purchase_payment_table').DataTable({
-                processing: true,
-                serverSide: true,
-                "ajax": {
-                    "url": base_path +
-                        "/accounting/transactions?transaction_type=purchase&datatable=payment",
-                    "data": function(d) {
-                        addDateRange(d, '#purchase_payment_table_date_range');
-                        // d.account_id = $('#account_id').val();
-                        // var start_date = '';
-                        // var endDate = '';
-                        // if($('#date_filter').val()){
-                        //     var start_date = $('#date_filter').data('daterangepicker').startDate.format('YYYY-MM-DD');
-                        //     var endDate = $('#date_filter').data('daterangepicker').endDate.format('YYYY-MM-DD');
-                        // }
-                        // d.start_date = start_date;
-                        // d.end_date = endDate;
-                    }
-                },
-                columnDefs: [{
-                    "targets": 0,
-                    "orderable": false,
-                    "searchable": false
-                }],
-                columns: [{
-                        data: 'action',
-                        name: 'action'
-                    },
-                    {
-                        data: 'paid_on',
-                        name: 'paid_on'
-                    },
-                    {
-                        data: 'payment_ref_no',
-                        name: 'payment_ref_no'
-                    },
-                    {
-                        data: 'transaction_number',
-                        name: 'transaction_number'
-                    },
-                    {
-                        data: 'amount',
-                        name: 'amount'
-                    },
-                    {
-                        data: 'type',
-                        name: 'T.type'
-                    },
-                    {
-                        data: 'details',
-                        name: 'details',
-                        "searchable": false
-                    },
-                ],
-                "fnDrawCallback": function(oSettings) {
-                    __currency_convert_recursively($('#sell_payment_table'));
-                }
-            });
+                });
+            }
 
             //Purchase table
-            purchase_table = $('#purchase_table').DataTable({
-                processing: true,
-                serverSide: true,
-                ajax: {
-                    url: '/accounting/transactions?datatable=purchase',
-                    data: function(d) {
-                        if ($('#purchase_list_filter_location_id').length) {
-                            d.location_id = $('#purchase_list_filter_location_id').val();
-                        }
-                        if ($('#purchase_list_filter_supplier_id').length) {
-                            d.supplier_id = $('#purchase_list_filter_supplier_id').val();
-                        }
-                        if ($('#purchase_list_filter_payment_status').length) {
-                            d.payment_status = $('#purchase_list_filter_payment_status').val();
-                        }
-                        if ($('#purchase_list_filter_status').length) {
-                            d.status = $('#purchase_list_filter_status').val();
-                        }
+            function loadPurchases() {
+                if (purchase_table) return;
 
-                        var start = '';
-                        var end = '';
-                        if ($('#purchase_list_filter_date_range').val()) {
-                            start = $('input#purchase_list_filter_date_range')
-                                .data('daterangepicker')
-                                .startDate.format('YYYY-MM-DD');
-                            end = $('input#purchase_list_filter_date_range')
-                                .data('daterangepicker')
-                                .endDate.format('YYYY-MM-DD');
-                        }
-                        d.start_date = start;
-                        d.end_date = end;
+                purchase_table = $('#purchase_table').DataTable({
+                    processing: true,
+                    serverSide: true,
+                    ajax: {
+                        url: '/accounting/transactions?datatable=purchase',
+                        data: function(d) {
+                            if ($('#purchase_list_filter_location_id').length) {
+                                d.location_id = $('#purchase_list_filter_location_id').val();
+                            }
+                            if ($('#purchase_list_filter_supplier_id').length) {
+                                d.supplier_id = $('#purchase_list_filter_supplier_id').val();
+                            }
+                            if ($('#purchase_list_filter_payment_status').length) {
+                                d.payment_status = $('#purchase_list_filter_payment_status').val();
+                            }
+                            if ($('#purchase_list_filter_status').length) {
+                                d.status = $('#purchase_list_filter_status').val();
+                            }
 
-                        d = __datatable_ajax_callback(d);
+                            var start = '';
+                            var end = '';
+                            if ($('#purchase_list_filter_date_range').val()) {
+                                start = $('input#purchase_list_filter_date_range')
+                                    .data('daterangepicker')
+                                    .startDate.format('YYYY-MM-DD');
+                                end = $('input#purchase_list_filter_date_range')
+                                    .data('daterangepicker')
+                                    .endDate.format('YYYY-MM-DD');
+                            }
+                            d.start_date = start;
+                            d.end_date = end;
+
+                            d = __datatable_ajax_callback(d);
+                        },
                     },
-                },
-                aaSorting: [
-                    [1, 'desc']
-                ],
-                columns: [{
-                        data: 'action',
-                        name: 'action',
-                        orderable: false,
-                        searchable: false
-                    },
-                    {
-                        data: 'transaction_date',
-                        name: 'transaction_date'
-                    },
-                    {
-                        data: 'ref_no',
-                        name: 'ref_no'
-                    },
-                    {
-                        data: 'location_name',
-                        name: 'BS.name'
-                    },
-                    {
-                        data: 'name',
-                        name: 'contacts.name'
-                    },
-                    {
-                        data: 'status',
-                        name: 'status'
-                    },
-                    {
-                        data: 'payment_status',
-                        name: 'payment_status'
-                    },
-                    {
-                        data: 'final_total',
-                        name: 'final_total'
-                    },
-                    {
-                        data: 'payment_due',
-                        name: 'payment_due',
-                        orderable: false,
-                        searchable: false
-                    },
-                    {
-                        data: 'added_by',
-                        name: 'u.first_name'
-                    },
-                ],
-                fnDrawCallback: function(oSettings) {
-                    __currency_convert_recursively($('#purchase_table'));
-                }
-            });
+                    aaSorting: [
+                        [1, 'desc']
+                    ],
+                    columns: [{
+                            data: 'action',
+                            name: 'action',
+                            orderable: false,
+                            searchable: false
+                        },
+                        {
+                            data: 'transaction_date',
+                            name: 'transaction_date'
+                        },
+                        {
+                            data: 'ref_no',
+                            name: 'ref_no'
+                        },
+                        {
+                            data: 'location_name',
+                            name: 'BS.name'
+                        },
+                        {
+                            data: 'name',
+                            name: 'contacts.name'
+                        },
+                        {
+                            data: 'status',
+                            name: 'status'
+                        },
+                        {
+                            data: 'payment_status',
+                            name: 'payment_status'
+                        },
+                        {
+                            data: 'final_total',
+                            name: 'final_total'
+                        },
+                        {
+                            data: 'payment_due',
+                            name: 'payment_due',
+                            orderable: false,
+                            searchable: false
+                        },
+                        {
+                            data: 'added_by',
+                            name: 'u.first_name'
+                        },
+                    ],
+                    fnDrawCallback: function(oSettings) {
+                        __currency_convert_recursively($('#purchase_table'));
+                    }
+                });
+            }
 
             $(document).on('submit', "form#save_accounting_map", function(e) {
                 e.preventDefault();
@@ -510,86 +528,97 @@
             });
 
             // expense_table
-            transaction_expense_table = $('#transaction_expense_table').DataTable({
-                processing: true,
-                serverSide: true,
-                ajax: {
-                    url: '/accounting/transactions?type=expense&datatable=expense',
-                    data: function(d) { addDateRange(d, '#accounting_expense_date_range'); },
-                },
-                scrollY: "75vh",
-                scrollX: true,
-                scrollCollapse: true,
-                columns: [{
-                        data: 'action',
-                        name: 'action',
-                        orderable: false,
-                        searchable: false
+            function loadExpenses() {
+                if (transaction_expense_table) return;
+
+                transaction_expense_table = $('#transaction_expense_table').DataTable({
+                    processing: true,
+                    serverSide: true,
+                    ajax: {
+                        url: '/accounting/transactions?type=expense&datatable=expense',
+                        data: function(d) { addDateRange(d, '#accounting_expense_date_range'); },
                     },
-                    {
-                        data: 'transaction_date',
-                        name: 'transaction_date'
-                    },
-                    {
-                        data: 'ref_no',
-                        name: 'ref_no'
-                    },
-                    {
-                        data: 'recur_details',
-                        name: 'recur_details',
-                        orderable: false,
-                        searchable: false
-                    },
-                    {
-                        data: 'category',
-                        name: 'ec.name'
-                    },
-                    {
-                        data: 'sub_category',
-                        name: 'esc.name'
-                    },
-                    {
-                        data: 'location_name',
-                        name: 'bl.name'
-                    },
-                    {
-                        data: 'payment_status',
-                        name: 'payment_status',
-                        orderable: false
-                    },
-                    {
-                        data: 'tax',
-                        name: 'tr.name'
-                    },
-                    {
-                        data: 'final_total',
-                        name: 'final_total'
-                    },
-                    {
-                        data: 'payment_due',
-                        name: 'payment_due'
-                    },
-                    {
-                        data: 'expense_for',
-                        name: 'expense_for'
-                    },
-                    {
-                        data: 'contact_name',
-                        name: 'c.name'
-                    },
-                    {
-                        data: 'additional_notes',
-                        name: 'additional_notes'
-                    },
-                    {
-                        data: 'added_by',
-                        name: 'usr.first_name'
+                    scrollY: "75vh",
+                    scrollX: true,
+                    scrollCollapse: true,
+                    columns: [{
+                            data: 'action',
+                            name: 'action',
+                            orderable: false,
+                            searchable: false
+                        },
+                        {
+                            data: 'transaction_date',
+                            name: 'transaction_date'
+                        },
+                        {
+                            data: 'ref_no',
+                            name: 'ref_no'
+                        },
+                        {
+                            data: 'recur_details',
+                            name: 'recur_details',
+                            orderable: false,
+                            searchable: false
+                        },
+                        {
+                            data: 'category',
+                            name: 'ec.name'
+                        },
+                        {
+                            data: 'sub_category',
+                            name: 'esc.name'
+                        },
+                        {
+                            data: 'location_name',
+                            name: 'bl.name'
+                        },
+                        {
+                            data: 'payment_status',
+                            name: 'payment_status',
+                            orderable: false
+                        },
+                        {
+                            data: 'tax',
+                            name: 'tr.name'
+                        },
+                        {
+                            data: 'final_total',
+                            name: 'final_total'
+                        },
+                        {
+                            data: 'payment_due',
+                            name: 'payment_due'
+                        },
+                        {
+                            data: 'expense_for',
+                            name: 'expense_for'
+                        },
+                        {
+                            data: 'contact_name',
+                            name: 'c.name'
+                        },
+                        {
+                            data: 'additional_notes',
+                            name: 'additional_notes'
+                        },
+                        {
+                            data: 'added_by',
+                            name: 'usr.first_name'
+                        }
+                    ],
+                    fnDrawCallback: function(oSettings) {
+                        __currency_convert_recursively($('#transaction_expense_table'));
                     }
-                ],
-                fnDrawCallback: function(oSettings) {
-                    __currency_convert_recursively($('#transaction_expense_table'));
-                }
+                });
+            }
+
+            var loadTab = [loadSales, loadSalesPayments, loadPurchases, loadPurchasePayments, loadExpenses];
+            $('.pos-tab-menu .list-group-item').on('click', function() {
+                loadTab[$(this).index()]();
+                $.fn.dataTable.tables({ visible: true, api: true }).columns.adjust();
             });
+            loadSales();
         });
     </script>
 @stop
